@@ -1,0 +1,1690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#060708" />
+  <meta name="description" content="KribliBooks — Tally Edition: Multi-company GST input pool ledger, letterhead invoicing, credit notes, expenses, and CA-ready CSV reports." />
+  <title>KribliBooks — Tally Edition (GST & Input Manager)</title>
+  <link id="pwa-manifest-link" rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22KribliBooks%20%E2%80%94%20Tally%20Edition%22%2C%22short_name%22%3A%22KribliBooks%22%2C%22start_url%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23060708%22%2C%22theme_color%22%3A%22%23060708%22%7D" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Playfair Display -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            obsidian: {
+              950: '#060708',
+              900: '#101214',
+              800: '#16191D',
+              700: '#22272E',
+              600: '#303741'
+            },
+            gold: {
+              300: '#e8cf7a',
+              400: '#D4AF37',
+              500: '#c19a22',
+              600: '#9e7b18'
+            },
+            emeraldteal: {
+              900: '#073531',
+              800: '#0B4F4A',
+              700: '#0f6861',
+              500: '#16968c'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            brand: ['Playfair Display', 'serif']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #060708; color: #f1f5f9; }
+    .font-brand { font-family: 'Playfair Display', serif; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #101214; }
+    ::-webkit-scrollbar-thumb { background: #2a313a; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #D4AF37; }
+
+    .gold-border { border-color: rgba(212, 175, 55, 0.28); }
+    .tally-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      padding: 1px 5px;
+      font-size: 10px;
+      font-weight: 800;
+      border-radius: 4px;
+      background: rgba(212, 175, 55, 0.14);
+      color: #D4AF37;
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; }
+      body * { visibility: hidden; }
+      #printable-invoice-area, #printable-invoice-area * { visibility: visible; }
+      #printable-invoice-area {
+        position: fixed;
+        left: 0; top: 0;
+        width: 100%; min-height: 100vh;
+        padding: 12mm 14mm !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+      .no-print { display: none !important; }
+      @page { margin: 0; size: A4; }
+    }
+  </style>
+</head>
+<body class="bg-obsidian-950 text-slate-100 h-screen flex flex-col overflow-hidden">
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="fixed top-14 right-4 z-[140] flex flex-col gap-2 max-w-sm w-full pointer-events-none no-print"></div>
+
+  <!-- ==================== 4-DIGIT PIN LOCK OVERLAY ==================== -->
+  <div id="pin-lock-screen" class="hidden fixed inset-0 z-[200] bg-obsidian-950/98 backdrop-blur-md flex items-center justify-center p-4 no-print">
+    <div class="bg-obsidian-900 border gold-border rounded-2xl max-w-sm w-full p-7 text-center shadow-2xl space-y-5">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-gold-300 via-gold-400 to-gold-600 p-[2px]">
+        <div id="lock-logo-wrap" class="w-full h-full rounded-[14px] bg-obsidian-950 flex items-center justify-center overflow-hidden"></div>
+      </div>
+      <div>
+        <h2 class="font-brand text-2xl font-bold text-gold-400">KribliBooks Locked</h2>
+        <p class="text-xs text-slate-400 mt-1">Enter your 4-digit security PIN to access Tally ERP</p>
+      </div>
+      <div class="flex justify-center gap-3">
+        <input type="password" id="pin-unlock-input" maxlength="4" inputmode="numeric" placeholder="••••"
+          onkeydown="if(event.key==='Enter') verifyUnlockPin()"
+          class="w-40 text-center tracking-[0.6em] text-2xl font-extrabold py-2.5 rounded-xl bg-obsidian-950 border gold-border text-gold-300 outline-none focus:border-gold-400" />
+      </div>
+      <p id="pin-unlock-error" class="hidden text-xs font-bold text-rose-400">Incorrect PIN. Please try again.</p>
+      <button onclick="verifyUnlockPin()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-sm font-extrabold hover:from-gold-300 hover:to-gold-400 transition">
+        Unlock KribliBooks
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== TALLY TOP HEADER BAR ==================== -->
+  <header class="h-14 bg-obsidian-900 border-b border-obsidian-700 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-40 no-print">
+    <!-- Left: Mobile Menu + KRIBLI Logo & App Title -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button onclick="toggleMobileSidebar()" class="lg:hidden p-1.5 rounded-lg text-slate-300 hover:bg-obsidian-800">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchTab('dashboard')">
+        <div id="topbar-logo-wrap" class="w-9 h-9 rounded-lg bg-obsidian-950 border gold-border flex items-center justify-center overflow-hidden shrink-0"></div>
+        <div class="leading-tight hidden sm:block">
+          <h1 class="font-brand font-bold text-base text-gold-400 tracking-wide">KribliBooks</h1>
+          <p class="text-[9px] text-emeraldteal-500 font-bold uppercase tracking-widest">GST &amp; Input Ledger</p>
+        </div>
+      </div>
+      <div class="hidden md:block h-7 w-px bg-obsidian-700 mx-1"></div>
+      <div class="hidden md:flex items-center gap-2 min-w-0">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Co:</span>
+        <button onclick="openAddCompanyModal()" title="Switch / Add Company (F3)" class="text-xs font-extrabold text-white bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 px-2.5 py-1 rounded-lg truncate max-w-[180px]" id="topbar-company-name">KRIBLI</button>
+      </div>
+    </div>
+
+    <!-- Right: FY Selector, Date, Lock, Quick Backup -->
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 bg-obsidian-950 border border-obsidian-700 rounded-lg px-2 py-1">
+        <span class="text-[10px] font-bold text-gold-400 uppercase hidden sm:inline">FY:</span>
+        <select id="fy-selector" onchange="changeFinancialYear(this.value)" class="bg-transparent text-xs font-bold text-white outline-none cursor-pointer">
+          <option value="2025-26" class="bg-obsidian-900">2025-26</option>
+          <option value="2026-27" class="bg-obsidian-900" selected>2026-27</option>
+          <option value="2027-28" class="bg-obsidian-900">2027-28</option>
+          <option value="2028-29" class="bg-obsidian-900">2028-29</option>
+        </select>
+      </div>
+      <span id="topbar-date" class="hidden xl:inline-block text-[11px] font-mono text-slate-400 bg-obsidian-950 border border-obsidian-700 px-2.5 py-1 rounded-lg"></span>
+      <button onclick="exportAllJSON()" title="Quick JSON Backup" class="p-2 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-gold-400 transition">
+        <i data-lucide="database-backup" class="w-4 h-4"></i>
+      </button>
+      <button onclick="lockAppNow()" title="Lock App (PIN)" class="p-2 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-emerald-400 transition flex items-center gap-1 text-xs font-bold">
+        <i data-lucide="lock" class="w-4 h-4"></i><span class="hidden sm:inline">Lock</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MIDDLE SHELL: SIDEBAR + WORKSPACE ==================== -->
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
+
+    <!-- Mobile Overlay -->
+    <div id="sidebar-overlay" onclick="toggleMobileSidebar()" class="hidden fixed inset-0 bg-black/75 z-40 lg:hidden no-print"></div>
+
+    <!-- GATEWAY OF KRIBLIBOOKS (Tally Sidebar) -->
+    <aside id="app-sidebar" class="fixed lg:static top-14 lg:top-0 left-0 bottom-9 lg:bottom-0 z-50 w-72 bg-obsidian-900 border-r border-obsidian-700 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0 no-print">
+      <!-- Gateway Title Bar -->
+      <div class="px-4 py-2.5 bg-emeraldteal-800 border-b border-emeraldteal-700 flex items-center justify-between">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-white">Gateway of KribliBooks</span>
+        <span id="sidebar-fy-pill" class="text-[10px] font-mono font-bold bg-obsidian-950/60 text-gold-300 px-1.5 py-0.5 rounded">FY 26-27</span>
+      </div>
+
+      <!-- Company Switcher Box -->
+      <div class="p-3 border-b border-obsidian-700/80 bg-obsidian-950/60 space-y-2">
+        <select id="company-switcher" onchange="switchCompany(this.value)" class="w-full bg-obsidian-800 border gold-border text-white text-xs font-bold rounded-lg px-2.5 py-2 outline-none cursor-pointer"></select>
+        <div id="sidebar-status-badge" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emeraldteal-900/60 border border-emeraldteal-700/60 text-emerald-300 text-[11px] font-bold">
+          <span>Pool: In Stock</span><span id="sidebar-rem-val">₹10,000</span>
+        </div>
+      </div>
+
+      <!-- Grouped Tally Menu -->
+      <nav class="flex-1 overflow-y-auto p-2.5 space-y-3">
+        <!-- MASTERS -->
+        <div>
+          <p class="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-gold-400/80">Masters</p>
+          <div class="space-y-0.5">
+            <button onclick="openAddCompanyModal()" class="w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="building-2" class="w-3.5 h-3.5 text-gold-400"></i> Companies / + Add</span>
+              <span class="tally-key">F3</span>
+            </button>
+            <button onclick="switchTab('settings')" data-tab="settings" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="tags" class="w-3.5 h-3.5 text-gold-400"></i> Categories &amp; HSN</span>
+              <span class="tally-key">F11</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VOUCHERS -->
+        <div>
+          <p class="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-gold-400/80">Vouchers</p>
+          <div class="space-y-0.5">
+            <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 flex items-center justify-between shadow">
+              <span class="flex items-center gap-2"><i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> Dashboard / Pool</span>
+              <span class="px-1.5 py-0.5 rounded bg-obsidian-950/20 text-[10px] font-mono font-extrabold">F1</span>
+            </button>
+            <button onclick="switchTab('purchase')" data-tab="purchase" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i> Purchase Voucher</span>
+              <span class="tally-key">F9</span>
+            </button>
+            <button onclick="switchTab('sales')" data-tab="sales" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i> Sales Voucher</span>
+              <span class="tally-key">F8</span>
+            </button>
+            <button onclick="switchTab('creditnote')" data-tab="creditnote" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Credit Note / Return</span>
+              <span class="tally-key">Alt+F6</span>
+            </button>
+            <button onclick="switchTab('expenses')" data-tab="expenses" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="wallet" class="w-3.5 h-3.5"></i> Expense Voucher</span>
+              <span class="tally-key">F5</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- UTILITIES & REPORTS -->
+        <div>
+          <p class="px-2 pb-1 text-[10px] font-bold uppercase tracking-widest text-gold-400/80">Utilities &amp; Reports</p>
+          <div class="space-y-0.5">
+            <button onclick="switchTab('history')" data-tab="history" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="book-open" class="w-3.5 h-3.5"></i> Day Book / Invoices</span>
+              <span class="tally-key">F2</span>
+            </button>
+            <button onclick="switchTab('import')" data-tab="import" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i> Bulk CSV Import</span>
+            </button>
+            <button onclick="switchTab('reports')" data-tab="reports" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> GST Reports Center</span>
+            </button>
+            <button onclick="switchTab('settings')" data-tab="settings" class="nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition">
+              <span class="flex items-center gap-2"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Settings, Logo &amp; PIN</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Sidebar Backup Footer -->
+      <div class="p-2.5 border-t border-obsidian-700 grid grid-cols-2 gap-1.5 bg-obsidian-950/60">
+        <button onclick="exportAllJSON()" class="px-2 py-1.5 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-[10px] font-bold text-gold-300 flex items-center justify-center gap-1">
+          <i data-lucide="download" class="w-3 h-3"></i> Backup
+        </button>
+        <label class="cursor-pointer px-2 py-1.5 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-[10px] font-bold text-emerald-300 flex items-center justify-center gap-1">
+          <i data-lucide="upload" class="w-3 h-3"></i> Restore
+          <input type="file" accept=".json" onchange="importAllJSON(event)" class="hidden" />
+        </label>
+      </div>
+    </aside>
+
+    <!-- MAIN SCROLLABLE WORKSPACE -->
+    <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 bg-obsidian-950 no-print">
+      <div class="max-w-6xl mx-auto space-y-6 pb-8">
+
+        <!-- ==================== TAB 1: DASHBOARD (F1) ==================== -->
+        <section id="tab-dashboard" class="space-y-5">
+          <!-- Alert Banner -->
+          <div id="dashboard-alert-banner" class="hidden rounded-xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <div id="alert-icon-wrap" class="p-2 rounded-lg shrink-0"></div>
+              <div>
+                <h3 id="alert-title" class="font-bold text-sm"></h3>
+                <p id="alert-desc" class="text-xs opacity-90"></p>
+              </div>
+            </div>
+            <button onclick="switchTab('purchase')" class="shrink-0 px-4 py-2 rounded-lg text-xs font-extrabold bg-gold-400 text-obsidian-950 hover:bg-gold-300">+ Purchase (F9)</button>
+          </div>
+
+          <!-- Header Row -->
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-obsidian-800 pb-4">
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-widest text-gold-400" id="dash-trade-subtitle">NAMOH / Namoh Textiles</p>
+              <h2 class="text-2xl font-brand font-bold text-white" id="dash-company-title">KRIBLI — Dashboard</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-obsidian-900 border border-obsidian-700 cursor-pointer select-none">
+                <input type="checkbox" id="strict-lock-toggle" onchange="toggleStrictLock(this.checked)" class="accent-emeraldteal-500 w-3.5 h-3.5">
+                <span class="text-xs font-semibold text-slate-200">Strict Stock Out Lock</span>
+              </label>
+              <button onclick="switchTab('sales')" class="px-4 py-2 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold hover:from-gold-300 hover:to-gold-400 flex items-center gap-1.5">
+                <i data-lucide="file-plus-2" class="w-4 h-4"></i> Sales Voucher (F8)
+              </button>
+            </div>
+          </div>
+
+          <!-- 5 KPI Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
+            <div class="bg-obsidian-900 rounded-xl p-4 border border-obsidian-700">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Purchase Pool</span>
+              <div class="text-xl font-extrabold text-white mt-1" id="stat-total-purchase">₹0</div>
+              <p class="text-[11px] text-slate-400 mt-1">ITC: <strong id="stat-total-itc" class="text-gold-300">₹0.00</strong></p>
+            </div>
+
+            <div class="bg-emeraldteal-900/35 rounded-xl p-4 border border-emeraldteal-700/70">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Available Pool</span>
+                <span id="dashboard-status-pill" class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300">In Stock</span>
+              </div>
+              <div class="text-xl font-extrabold text-emerald-300 mt-1" id="stat-remaining-pool">₹0</div>
+              <p class="text-[11px] text-emerald-100/70 mt-1">Rem ITC: <strong id="stat-remaining-itc" class="text-emerald-300">₹0.00</strong></p>
+            </div>
+
+            <div class="bg-obsidian-900 rounded-xl p-4 border border-obsidian-700">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Net Sales</span>
+              <div class="text-xl font-extrabold text-white mt-1" id="stat-total-sales">₹0</div>
+              <p class="text-[11px] text-slate-400 mt-1">Returns: <strong id="stat-total-returns" class="text-rose-300">₹0</strong></p>
+            </div>
+
+            <div class="bg-obsidian-900 rounded-xl p-4 border border-obsidian-700">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Expenses</span>
+              <div class="text-xl font-extrabold text-rose-300 mt-1" id="stat-total-expenses">₹0</div>
+              <p class="text-[11px] text-slate-400 mt-1">Output GST: <strong id="stat-total-output-gst" class="text-slate-200">₹0</strong></p>
+            </div>
+
+            <div class="bg-obsidian-900 rounded-xl p-4 border gold-border">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-gold-400">Net Profit</span>
+              <div class="text-xl font-extrabold text-gold-300 mt-1" id="stat-net-profit">₹0</div>
+              <p class="text-[10px] text-slate-400 mt-1">Net Sales − (Pur + Exp)</p>
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="bg-obsidian-900 rounded-xl p-5 border border-obsidian-700">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div>
+                <h3 class="font-bold text-sm text-white">Remaining GST Input Pool</h3>
+                <p class="text-[11px] text-slate-400">Sales deduct pool • Credit Notes (Alt+F6) automatically restore pool</p>
+              </div>
+              <span class="text-2xl font-extrabold text-gold-400" id="pool-percent-text">100%</span>
+            </div>
+            <div class="w-full h-3.5 bg-obsidian-950 rounded-full overflow-hidden p-0.5 border border-obsidian-700">
+              <div id="pool-progress-bar" class="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-emeraldteal-700 to-emerald-400" style="width:100%"></div>
+            </div>
+            <div class="mt-2.5 flex flex-wrap justify-between gap-2 text-xs text-slate-400">
+              <span>Net Consumed: <strong class="text-white" id="bar-used-val">₹0</strong></span>
+              <span>Available: <strong class="text-emerald-300" id="bar-rem-val">₹0</strong></span>
+              <span id="stat-net-tax-badge" class="text-gold-300 font-semibold">ITC Carry Fwd: ₹0.00</span>
+            </div>
+          </div>
+
+          <!-- Recent Tables -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+              <div class="px-4 py-3 border-b border-obsidian-700 flex items-center justify-between bg-obsidian-800/50">
+                <h3 class="font-bold text-xs uppercase tracking-wider text-gold-400">Recent Purchases (F9)</h3>
+                <button onclick="switchTab('purchase')" class="text-[11px] font-bold text-slate-300 hover:text-gold-300">+ Add</button>
+              </div>
+              <div id="recent-purchases-list" class="divide-y divide-obsidian-800"></div>
+            </div>
+            <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+              <div class="px-4 py-3 border-b border-obsidian-700 flex items-center justify-between bg-obsidian-800/50">
+                <h3 class="font-bold text-xs uppercase tracking-wider text-gold-400">Recent Sales (F8)</h3>
+                <button onclick="switchTab('history')" class="text-[11px] font-bold text-slate-300 hover:text-gold-300">Day Book (F2)</button>
+              </div>
+              <div id="recent-sales-list" class="divide-y divide-obsidian-800"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: PURCHASE VOUCHER (F9) ==================== -->
+        <section id="tab-purchase" class="hidden space-y-5">
+          <div class="flex items-center justify-between border-b border-obsidian-800 pb-3">
+            <div>
+              <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">F9</span> Purchase Voucher (Input Ledger)</h2>
+              <p class="text-xs text-slate-400">Upload value-based supplier bill for <strong class="text-gold-400" id="pur-company-name">KRIBLI</strong>.</p>
+            </div>
+          </div>
+
+          <form id="purchase-form" onsubmit="handlePurchaseSubmit(event)" class="bg-obsidian-900 rounded-xl border border-obsidian-700 p-5 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Supplier Name *</label>
+                <input type="text" id="pur-supplier" required placeholder="e.g. Shree Balaji Works" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Supplier Bill No. *</label>
+                <input type="text" id="pur-billno" required placeholder="e.g. SB-2026-045" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Bill Date *</label>
+                <input type="date" id="pur-date" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Category *</label>
+                <select id="pur-category" onchange="onPurchaseCategoryChange()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">HSN</label>
+                  <input type="text" id="pur-hsn" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-slate-200 text-sm outline-none focus:border-gold-400" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">GST %</label>
+                  <input type="number" id="pur-gst-rate" step="0.01" min="0" oninput="calcPurchasePreview()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-gold-300 font-bold text-sm outline-none focus:border-gold-400" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Taxable Value (₹) *</label>
+                <input type="number" id="pur-taxable" required min="1" step="0.01" placeholder="10000" oninput="calcPurchasePreview()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-emerald-300 font-extrabold text-sm outline-none focus:border-gold-400" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Narration / Notes</label>
+                <input type="text" id="pur-notes" placeholder="Bulk lot narration" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Upload Bill Image / PDF (max 2MB)</label>
+                <div class="flex items-center gap-2.5">
+                  <label class="cursor-pointer px-3.5 py-2 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-xs font-bold text-gold-300 flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="paperclip" class="w-3.5 h-3.5"></i> Attach File
+                    <input type="file" id="pur-file" accept="image/*,.pdf" onchange="handlePurchaseFileSelect(event)" class="hidden" />
+                  </label>
+                  <span id="pur-file-name" class="text-xs text-slate-400 truncate">No file selected</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-obsidian-950 border gold-border rounded-xl p-3.5 grid grid-cols-3 gap-3 text-xs">
+              <div><span class="text-slate-400 block">Taxable Added</span><strong id="pur-prev-taxable" class="text-base text-white">₹0.00</strong></div>
+              <div><span class="text-gold-400 block">ITC Input Credit</span><strong id="pur-prev-gst" class="text-base text-gold-300">₹0.00</strong></div>
+              <div><span class="text-emerald-400 block">Total Bill</span><strong id="pur-prev-total" class="text-base text-emerald-300">₹0.00</strong></div>
+            </div>
+
+            <div class="flex justify-end gap-2">
+              <button type="button" onclick="resetPurchaseForm()" class="px-4 py-2 rounded-lg bg-obsidian-800 text-slate-300 text-xs font-bold">Reset</button>
+              <button type="submit" class="px-5 py-2 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold">Save Purchase Voucher (F9)</button>
+            </div>
+          </form>
+
+          <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-obsidian-700 flex justify-between items-center bg-obsidian-800/40">
+              <h3 class="font-bold text-xs uppercase text-white">Purchase Register (<span id="pur-count-badge">0</span>)</h3>
+              <button onclick="downloadPurchaseCSV()" class="text-xs font-bold text-emerald-400 hover:underline">Export CSV</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left min-w-[740px]">
+                <thead class="bg-obsidian-950 text-slate-400 uppercase border-b border-obsidian-700">
+                  <tr>
+                    <th class="px-3.5 py-2.5">Date</th><th class="px-3.5 py-2.5">Bill No</th><th class="px-3.5 py-2.5">Supplier</th>
+                    <th class="px-3.5 py-2.5">Category / HSN</th><th class="px-3.5 py-2.5 text-right">Taxable</th>
+                    <th class="px-3.5 py-2.5 text-right">ITC</th><th class="px-3.5 py-2.5 text-right">Total</th>
+                    <th class="px-3.5 py-2.5 text-center">File</th><th class="px-3.5 py-2.5 text-right">Del</th>
+                  </tr>
+                </thead>
+                <tbody id="purchase-ledger-tbody" class="divide-y divide-obsidian-800"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: SALES VOUCHER (F8) ==================== -->
+        <section id="tab-sales" class="hidden space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-obsidian-800 pb-3">
+            <div>
+              <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">F8</span> Sales Voucher (<span id="sales-company-name" class="text-gold-400">KRIBLI</span>)</h2>
+              <p class="text-xs text-slate-400">FY-wise auto invoice numbering with B2B/B2C &amp; CGST+SGST/IGST split.</p>
+            </div>
+            <div class="bg-obsidian-900 border border-obsidian-700 rounded-lg px-3.5 py-1.5 text-xs">
+              <span class="text-slate-400">Pool After Bill:</span>
+              <strong id="sales-remaining-after" class="ml-1.5 text-emerald-300">₹0.00</strong>
+            </div>
+          </div>
+
+          <!-- E-Way Bill Reminder -->
+          <div id="eway-bill-alert" class="hidden rounded-xl p-3.5 bg-amber-950/60 border border-gold-400/60 text-gold-300 flex items-center gap-3">
+            <i data-lucide="truck" class="w-5 h-5 shrink-0 text-gold-400"></i>
+            <span class="text-xs font-bold">⚠️ E-Way Bill Required (Invoice &gt; ₹50,000) — Generate E-Way Bill on GST portal before dispatch.</span>
+          </div>
+
+          <!-- Stock Out Warning -->
+          <div id="sales-pool-warning" class="hidden rounded-xl p-3.5 bg-rose-950/60 border border-rose-500/50 text-rose-200 flex items-start gap-2.5">
+            <i data-lucide="alert-octagon" class="w-5 h-5 text-rose-400 shrink-0"></i>
+            <div><h4 class="font-bold text-xs text-rose-300" id="sales-warn-title">Input Pool Exceeded!</h4><p class="text-[11px]" id="sales-warn-text"></p></div>
+          </div>
+
+          <form id="sales-form" onsubmit="handleSalesSubmit(event)" class="bg-obsidian-900 rounded-xl border border-obsidian-700 p-5 space-y-5">
+            <div class="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-obsidian-950 border border-obsidian-700">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-bold text-slate-400 uppercase">Party Type:</span>
+                <div class="inline-flex bg-obsidian-900 border border-obsidian-700 rounded-lg p-0.5">
+                  <button type="button" id="toggle-b2b" onclick="setCustomerType('B2B')" class="px-3 py-1 rounded text-xs font-bold bg-gold-400 text-obsidian-950">B2B (GSTIN)</button>
+                  <button type="button" id="toggle-b2c" onclick="setCustomerType('B2C')" class="px-3 py-1 rounded text-xs font-semibold text-slate-300">B2C (Retail)</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-bold text-slate-400 uppercase">Supply:</span>
+                <div class="inline-flex bg-obsidian-900 border border-obsidian-700 rounded-lg p-0.5">
+                  <button type="button" id="toggle-local" onclick="setSupplyType('local')" class="px-3 py-1 rounded text-xs font-bold bg-emeraldteal-700 text-white">Local (CGST+SGST)</button>
+                  <button type="button" id="toggle-interstate" onclick="setSupplyType('interstate')" class="px-3 py-1 rounded text-xs font-semibold text-slate-300">Interstate (IGST)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3.5 pb-4 border-b border-obsidian-800">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Invoice No. (FY Auto) *</label>
+                <input type="text" id="sale-inv-no" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border gold-border text-gold-300 font-mono font-bold text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Date *</label>
+                <input type="date" id="sale-date" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Customer / Business Name *</label>
+                <input type="text" id="sale-cust-name" required placeholder="e.g. Meera Fashion House" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Phone</label>
+                <input type="tel" id="sale-cust-phone" placeholder="9876543210" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+              </div>
+              <div id="sale-gstin-wrap">
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Customer GSTIN</label>
+                <input type="text" id="sale-cust-gstin" placeholder="07ABCDE1234F1Z5" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm uppercase outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Place of Supply</label>
+                <input type="text" id="sale-cust-state" placeholder="Delhi (07)" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Billing Address</label>
+                <input type="text" id="sale-cust-address" placeholder="Shop No., Market, City" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="font-bold text-xs uppercase text-slate-300">Item Particulars</h3>
+                <button type="button" onclick="addSaleItemRow()" class="px-3 py-1 rounded-lg bg-emeraldteal-800 hover:bg-emeraldteal-700 text-white text-xs font-bold">+ Add Row</button>
+              </div>
+              <div class="overflow-x-auto border border-obsidian-700 rounded-lg">
+                <table class="w-full text-xs text-left min-w-[740px]">
+                  <thead class="bg-obsidian-950 text-slate-400 uppercase border-b border-obsidian-700">
+                    <tr>
+                      <th class="px-2.5 py-2 w-8">#</th><th class="px-2.5 py-2">Item Description</th>
+                      <th class="px-2.5 py-2 w-40">Category</th><th class="px-2.5 py-2 w-20">HSN</th>
+                      <th class="px-2.5 py-2 w-16">GST%</th><th class="px-2.5 py-2 w-16">Qty</th>
+                      <th class="px-2.5 py-2 w-24">Rate (₹)</th><th class="px-2.5 py-2 w-24 text-right">Amount</th><th class="px-2 py-2 w-8"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="sale-items-tbody" class="divide-y divide-obsidian-800"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="bg-obsidian-950 border border-obsidian-700 rounded-xl p-4 h-fit">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" id="sale-include-gst" checked onchange="recalcSalesTotals()" class="w-4 h-4 accent-gold-400" />
+                  <span class="font-bold text-sm text-white">Apply GST Tax Invoice</span>
+                </label>
+                <p class="text-[11px] text-slate-400 mt-1">Uncheck for Bill of Supply (Non-GST).</p>
+              </div>
+              <div class="bg-obsidian-950 border gold-border rounded-xl p-4 space-y-1.5 text-xs">
+                <div class="flex justify-between text-slate-300"><span>Taxable Subtotal</span><strong id="sale-subtotal" class="text-white">₹0.00</strong></div>
+                <div id="sale-tax-rows" class="space-y-1 text-slate-400"></div>
+                <div class="pt-2 border-t border-obsidian-700 flex justify-between items-center">
+                  <span class="text-sm font-bold text-gold-400">Grand Total</span>
+                  <span class="text-xl font-extrabold text-white" id="sale-grand-total">₹0.00</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2">
+              <button type="button" onclick="resetSalesForm()" class="px-4 py-2 rounded-lg bg-obsidian-800 text-slate-300 text-xs font-bold">Clear</button>
+              <button type="submit" id="sale-submit-btn" class="px-5 py-2.5 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold">Save &amp; Print Letterhead (F8)</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- ==================== TAB 4: CREDIT NOTE / RETURN (Alt+F6) ==================== -->
+        <section id="tab-creditnote" class="hidden space-y-5">
+          <div class="border-b border-obsidian-800 pb-3">
+            <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">Alt+F6</span> Credit Note / Sales Return</h2>
+            <p class="text-xs text-slate-400">Issue full or partial return against any Sales Invoice — <strong class="text-emerald-400">automatically restores GST Input Pool</strong>.</p>
+          </div>
+
+          <form onsubmit="handleCreditNoteSubmit(event)" class="bg-obsidian-900 rounded-xl border border-obsidian-700 p-5 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div class="md:col-span-2">
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Original Sales Invoice *</label>
+                <select id="cn-sale-select" required onchange="onCreditNoteInvoiceSelect()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none focus:border-gold-400"></select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Credit Note No.</label>
+                <input type="text" id="cn-no" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border gold-border text-gold-300 font-mono font-bold text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Return Date *</label>
+                <input type="date" id="cn-date" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Return Taxable Value (₹) *</label>
+                <input type="number" id="cn-taxable" required min="1" step="0.01" oninput="calcCreditNotePreview()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-emerald-300 font-bold text-sm outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">GST Rate % (auto)</label>
+                <input type="number" id="cn-gst-rate" step="0.01" min="0" oninput="calcCreditNotePreview()" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-gold-300 font-bold text-sm outline-none" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-xs font-semibold text-slate-300 mb-1">Reason for Return</label>
+                <input type="text" id="cn-reason" placeholder="e.g. Damaged piece / Size exchange / Customer return" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+              </div>
+            </div>
+            <div class="bg-emeraldteal-900/30 border border-emeraldteal-700 rounded-xl p-3.5 flex flex-wrap justify-between gap-3 text-xs">
+              <span>Restored to Pool: <strong id="cn-prev-taxable" class="text-emerald-300 text-sm">₹0.00</strong></span>
+              <span>GST Adjusted: <strong id="cn-prev-gst" class="text-gold-300 text-sm">₹0.00</strong></span>
+              <span>Total Credit Note: <strong id="cn-prev-total" class="text-white text-sm">₹0.00</strong></span>
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="px-5 py-2 rounded-lg bg-emeraldteal-700 hover:bg-emeraldteal-600 text-white text-xs font-extrabold">Issue Credit Note &amp; Restore Pool</button>
+            </div>
+          </form>
+
+          <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-obsidian-700 bg-obsidian-800/40"><h3 class="font-bold text-xs uppercase text-white">Credit Notes Register</h3></div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left min-w-[680px]">
+                <thead class="bg-obsidian-950 text-slate-400 uppercase border-b border-obsidian-700">
+                  <tr><th class="px-3.5 py-2.5">Date</th><th class="px-3.5 py-2.5">CN No.</th><th class="px-3.5 py-2.5">Against Invoice</th><th class="px-3.5 py-2.5">Customer</th><th class="px-3.5 py-2.5 text-right">Taxable Restored</th><th class="px-3.5 py-2.5 text-right">GST</th><th class="px-3.5 py-2.5 text-right">Total</th><th class="px-3.5 py-2.5 text-right">Del</th></tr>
+                </thead>
+                <tbody id="cn-tbody" class="divide-y divide-obsidian-800"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 5: EXPENSE VOUCHER (F5) ==================== -->
+        <section id="tab-expenses" class="hidden space-y-5">
+          <div class="border-b border-obsidian-800 pb-3">
+            <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">F5</span> Expense Voucher (Net Profit Tracker)</h2>
+            <p class="text-xs text-slate-400">Record Courier, Packaging, Ads &amp; Misc expenses to see real Net Profit on Dashboard.</p>
+          </div>
+
+          <form onsubmit="handleExpenseSubmit(event)" class="bg-obsidian-900 rounded-xl border border-obsidian-700 p-5 grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Date *</label>
+              <input type="date" id="exp-date" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Category *</label>
+              <select id="exp-cat" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none">
+                <option>Courier / Logistics</option>
+                <option>Packaging (Boxes/Pouches)</option>
+                <option>Ads / Marketing</option>
+                <option>Rent / Utilities</option>
+                <option>Miscellaneous</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Description *</label>
+              <input type="text" id="exp-desc" required placeholder="e.g. Delhivery courier batch / Velvet boxes" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Amount (₹) *</label>
+              <input type="number" id="exp-amount" required min="1" step="0.01" placeholder="500" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-rose-300 font-bold text-sm outline-none" />
+            </div>
+            <div class="md:col-span-5 flex justify-end">
+              <button type="submit" class="px-5 py-2 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold">Save Expense Voucher (F5)</button>
+            </div>
+          </form>
+
+          <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+            <div class="px-4 py-3 border-b border-obsidian-700 bg-obsidian-800/40 flex justify-between items-center">
+              <h3 class="font-bold text-xs uppercase text-white">Expense Register</h3>
+              <span class="text-xs font-bold text-rose-300">Total: <span id="exp-total-badge">₹0.00</span></span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left min-w-[560px]">
+                <thead class="bg-obsidian-950 text-slate-400 uppercase border-b border-obsidian-700">
+                  <tr><th class="px-3.5 py-2.5">Date</th><th class="px-3.5 py-2.5">Category</th><th class="px-3.5 py-2.5">Description</th><th class="px-3.5 py-2.5 text-right">Amount</th><th class="px-3.5 py-2.5 text-right">Del</th></tr>
+                </thead>
+                <tbody id="exp-tbody" class="divide-y divide-obsidian-800"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 6: DAY BOOK / INVOICES (F2) ==================== -->
+        <section id="tab-history" class="hidden space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-obsidian-800 pb-3">
+            <div>
+              <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">F2</span> Day Book / Sales Invoices</h2>
+              <p class="text-xs text-slate-400">Print A4 letterhead, check E-Way Bill badges, or share on WhatsApp.</p>
+            </div>
+            <div class="relative w-full sm:w-64">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="sales-search" oninput="renderSalesHistory()" placeholder="Search invoice / customer..." class="w-full pl-9 pr-3 py-2 rounded-lg bg-obsidian-900 border border-obsidian-700 text-white text-xs outline-none focus:border-gold-400" />
+            </div>
+          </div>
+          <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left min-w-[780px]">
+                <thead class="bg-obsidian-950 text-slate-400 uppercase border-b border-obsidian-700">
+                  <tr>
+                    <th class="px-4 py-3">Date</th><th class="px-4 py-3">Invoice No.</th><th class="px-4 py-3">Customer</th>
+                    <th class="px-4 py-3 text-center">Type</th><th class="px-4 py-3 text-right">Taxable</th>
+                    <th class="px-4 py-3 text-right">GST</th><th class="px-4 py-3 text-right">Total</th><th class="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sales-history-tbody" class="divide-y divide-obsidian-800"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 7: BULK CSV IMPORT ==================== -->
+        <section id="tab-import" class="hidden space-y-5">
+          <div class="border-b border-obsidian-800 pb-3">
+            <h2 class="text-xl font-brand font-bold text-white">Bulk Marketplace Sales Import (CSV)</h2>
+            <p class="text-xs text-slate-400">Import Amazon, Flipkart, or Meesho sales rows in bulk — deducts GST Input Pool &amp; adds to Day Book / GSTR-1.</p>
+          </div>
+
+          <div class="bg-obsidian-900 rounded-xl border border-obsidian-700 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <label class="cursor-pointer px-4 py-2 rounded-lg bg-gold-400 text-obsidian-950 text-xs font-extrabold hover:bg-gold-300 flex items-center gap-1.5">
+                  <i data-lucide="upload-cloud" class="w-4 h-4"></i> Upload CSV File
+                  <input type="file" accept=".csv" onchange="handleBulkCSVUpload(event)" class="hidden" />
+                </label>
+                <button onclick="downloadSampleMarketplaceCSV()" class="px-3.5 py-2 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 border border-obsidian-700 text-xs font-bold text-emerald-300">Download Sample CSV</button>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">Columns: Date,Customer,State,Description,HSN,Qty,Rate,GST%</span>
+            </div>
+            <textarea id="bulk-csv-text" rows="5" placeholder="Or paste CSV rows here...
+2026-12-20,Amazon Buyer 1,Delhi (07),Earrings Combo,7117,2,499,3" class="w-full p-3 rounded-lg bg-obsidian-950 border border-obsidian-700 text-xs font-mono text-slate-200 outline-none focus:border-gold-400"></textarea>
+            <div class="flex justify-end gap-2">
+              <button onclick="previewBulkCSV()" class="px-4 py-2 rounded-lg bg-obsidian-800 hover:bg-obsidian-700 text-gold-300 text-xs font-bold">Preview Rows</button>
+              <button id="bulk-commit-btn" onclick="commitBulkCSV()" disabled class="px-5 py-2 rounded-lg bg-emeraldteal-700 hover:bg-emeraldteal-600 disabled:opacity-40 text-white text-xs font-extrabold">Import into Day Book</button>
+            </div>
+            <div id="bulk-preview-wrap" class="hidden border border-obsidian-700 rounded-lg overflow-x-auto">
+              <table class="w-full text-xs text-left"><thead class="bg-obsidian-950 text-slate-400 uppercase"><tr><th class="p-2">Date</th><th class="p-2">Customer</th><th class="p-2">Item</th><th class="p-2">HSN</th><th class="p-2 text-right">Taxable</th><th class="p-2 text-right">GST</th></tr></thead><tbody id="bulk-preview-tbody" class="divide-y divide-obsidian-800"></tbody></table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 8: GST REPORTS CENTER ==================== -->
+        <section id="tab-reports" class="hidden space-y-5">
+          <div class="border-b border-obsidian-800 pb-3">
+            <h2 class="text-xl font-brand font-bold text-white">GST Reports Center</h2>
+            <p class="text-xs text-slate-400">CA-ready CSV exports adjusted for Sales, Credit Notes (Alt+F6), and Purchases.</p>
+          </div>
+          <div class="bg-obsidian-900 rounded-xl border gold-border p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+            <div class="bg-obsidian-950 p-3.5 rounded-lg border border-obsidian-700"><span class="text-slate-400 block">Net Outward Taxable</span><strong id="rep-out-taxable" class="text-lg text-white">₹0.00</strong></div>
+            <div class="bg-obsidian-950 p-3.5 rounded-lg border border-obsidian-700"><span class="text-slate-400 block">Net Output GST</span><strong id="rep-out-tax" class="text-lg text-rose-400">₹0.00</strong></div>
+            <div class="bg-obsidian-950 p-3.5 rounded-lg border border-obsidian-700"><span class="text-slate-400 block">Available Input (ITC)</span><strong id="rep-in-itc" class="text-lg text-emerald-400">₹0.00</strong></div>
+            <div class="bg-emeraldteal-900/40 p-3.5 rounded-lg border border-emeraldteal-700"><span id="rep-net-label" class="text-emerald-200 block">Net ITC Carry Fwd</span><strong id="rep-net-val" class="text-lg text-gold-300">₹0.00</strong></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div><h4 class="font-bold text-sm text-white">GSTR-1 Sales &amp; Credit Notes CSV</h4><p class="text-xs text-slate-400 mt-0.5">B2B, B2C &amp; Credit Note rows with HSN, Taxable, CGST, SGST, IGST.</p></div>
+              <button onclick="downloadGSTR1CSV()" class="w-full py-2 rounded-lg bg-gold-400 text-obsidian-950 text-xs font-extrabold">Download GSTR-1 CSV</button>
+            </div>
+            <div class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div><h4 class="font-bold text-sm text-white">GSTR-3B Summary CSV</h4><p class="text-xs text-slate-400 mt-0.5">Net outward liability vs ITC &amp; Carry Forward / Payable.</p></div>
+              <button onclick="downloadGSTR3BCSV()" class="w-full py-2 rounded-lg bg-emeraldteal-700 text-white text-xs font-extrabold">Download GSTR-3B CSV</button>
+            </div>
+            <div class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div><h4 class="font-bold text-sm text-white">HSN-wise Summary CSV</h4><p class="text-xs text-slate-400 mt-0.5">Grouped by HSN code &amp; GST% with qty and tax split.</p></div>
+              <button onclick="downloadHSNCSV()" class="w-full py-2 rounded-lg bg-obsidian-800 border border-obsidian-600 text-gold-300 text-xs font-extrabold">Download HSN CSV</button>
+            </div>
+            <div class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-4 flex flex-col justify-between gap-3">
+              <div><h4 class="font-bold text-sm text-white">Purchase / ITC Register CSV</h4><p class="text-xs text-slate-400 mt-0.5">Supplier bills, HSN, GST%, taxable value, and ITC claimed.</p></div>
+              <button onclick="downloadPurchaseCSV()" class="w-full py-2 rounded-lg bg-obsidian-800 border border-obsidian-600 text-emerald-300 text-xs font-extrabold">Download Purchase CSV</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 9: SETTINGS, CATEGORIES, LOGO & PIN (F11) ==================== -->
+        <section id="tab-settings" class="hidden space-y-5">
+          <div class="border-b border-obsidian-800 pb-3">
+            <h2 class="text-xl font-brand font-bold text-white flex items-center gap-2"><span class="tally-key">F11</span> Categories, Company Profile, Logo &amp; PIN Lock</h2>
+          </div>
+
+          <!-- 4-Digit Security PIN -->
+          <div class="bg-obsidian-900 border gold-border rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 class="font-bold text-sm text-gold-400 flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4"></i> 4-Digit App PIN Lock</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Status: <strong id="pin-status-text" class="text-slate-200">Disabled</strong></p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="password" id="set-pin-input" maxlength="4" inputmode="numeric" placeholder="New 4-digit PIN" class="w-36 px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-xs text-center tracking-widest outline-none focus:border-gold-400" />
+              <button onclick="saveAppPin()" class="px-4 py-2 rounded-lg bg-gold-400 text-obsidian-950 text-xs font-extrabold">Set PIN</button>
+              <button onclick="disableAppPin()" class="px-3 py-2 rounded-lg bg-obsidian-800 text-rose-300 text-xs font-bold">Disable</button>
+            </div>
+          </div>
+
+          <!-- Custom Categories -->
+          <div class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-5 space-y-3">
+            <h3 class="font-bold text-xs uppercase tracking-wider text-gold-400">Custom Categories (<span id="cat-company-name">KRIBLI</span>)</h3>
+            <form onsubmit="handleAddCategory(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input type="text" id="new-cat-name" required placeholder="Category Name" class="px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-xs outline-none" />
+              <input type="text" id="new-cat-hsn" required placeholder="HSN Code" class="px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-xs outline-none" />
+              <input type="number" id="new-cat-gst" required min="0" max="28" step="0.01" placeholder="GST %" class="px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-xs outline-none" />
+              <button type="submit" class="px-3 py-2 rounded-lg bg-emeraldteal-700 text-white text-xs font-bold">+ Add Category</button>
+            </form>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5" id="categories-list"></div>
+          </div>
+
+          <!-- Company Profile & Branding -->
+          <form onsubmit="handleSettingsSubmit(event)" class="bg-obsidian-900 border border-obsidian-700 rounded-xl p-5 space-y-4">
+            <div class="flex justify-between items-center">
+              <h3 class="font-bold text-xs uppercase tracking-wider text-gold-400">Company Letterhead &amp; Branding</h3>
+              <button type="button" id="delete-company-btn" onclick="deleteActiveCompany()" class="hidden px-3 py-1 rounded-lg bg-rose-950 border border-rose-500/40 text-rose-300 text-xs font-bold">Delete Company</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div class="bg-obsidian-950 border border-obsidian-700 rounded-xl p-3.5 flex items-center gap-3.5">
+                <div id="set-logo-preview" class="w-14 h-14 rounded-lg bg-obsidian-900 border border-obsidian-700 flex items-center justify-center overflow-hidden shrink-0"></div>
+                <div class="space-y-1">
+                  <p class="text-xs font-bold text-white">Company Logo (Top-Left &amp; Letterhead)</p>
+                  <div class="flex items-center gap-2">
+                    <label class="cursor-pointer px-3 py-1 rounded bg-gold-400 text-obsidian-950 text-[11px] font-bold">Upload<input type="file" accept="image/*" onchange="uploadBrandAsset(event,'logo')" class="hidden" /></label>
+                    <button type="button" onclick="clearBrandAsset('logo')" class="text-[11px] text-rose-400 hover:underline">Reset</button>
+                  </div>
+                </div>
+              </div>
+              <div class="bg-obsidian-950 border border-obsidian-700 rounded-xl p-3.5 flex items-center gap-3.5">
+                <div id="set-sig-preview" class="w-20 h-14 rounded-lg bg-white border border-obsidian-700 flex items-center justify-center overflow-hidden shrink-0 p-1"></div>
+                <div class="space-y-1">
+                  <p class="text-xs font-bold text-white">Digital Signature / Stamp</p>
+                  <div class="flex items-center gap-2">
+                    <label class="cursor-pointer px-3 py-1 rounded bg-emeraldteal-700 text-white text-[11px] font-bold">Upload<input type="file" accept="image/*" onchange="uploadBrandAsset(event,'signature')" class="hidden" /></label>
+                    <button type="button" onclick="clearBrandAsset('signature')" class="text-[11px] text-rose-400 hover:underline">Remove</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div><label class="block text-xs text-slate-300 mb-1">Brand Name *</label><input type="text" id="set-brand" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm font-bold outline-none" /></div>
+              <div><label class="block text-xs text-slate-300 mb-1">Registered Trade Name</label><input type="text" id="set-trade" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+              <div><label class="block text-xs text-slate-300 mb-1">Invoice Prefix *</label><input type="text" id="set-prefix" required class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-gold-300 font-bold text-sm uppercase outline-none" /></div>
+              <div><label class="block text-xs text-slate-300 mb-1">GSTIN</label><input type="text" id="set-gstin" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm uppercase outline-none" /></div>
+              <div><label class="block text-xs text-slate-300 mb-1">Phone</label><input type="text" id="set-phone" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+              <div><label class="block text-xs text-slate-300 mb-1">Default State</label><input type="text" id="set-state" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+              <div class="md:col-span-3"><label class="block text-xs text-slate-300 mb-1">Address</label><textarea id="set-address" rows="2" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none"></textarea></div>
+              <div class="md:col-span-3"><label class="block text-xs text-slate-300 mb-1">Bank / UPI Details</label><textarea id="set-bank" rows="2" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none"></textarea></div>
+              <div class="md:col-span-3"><label class="block text-xs text-slate-300 mb-1">Terms &amp; Conditions</label><textarea id="set-terms" rows="2" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none"></textarea></div>
+            </div>
+            <div class="flex justify-end"><button type="submit" class="px-5 py-2 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold">Save Settings</button></div>
+          </form>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== TALLY BOTTOM FUNCTION KEY BAR ==================== -->
+  <footer class="h-9 bg-obsidian-900 border-t border-obsidian-700 px-2 flex items-center gap-1 overflow-x-auto shrink-0 z-40 no-print">
+    <button onclick="switchTab('dashboard')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F1</span><span class="text-slate-200">Dashboard</span></button>
+    <button onclick="switchTab('history')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F2</span><span class="text-slate-200">Day Book</span></button>
+    <button onclick="openAddCompanyModal()" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F3</span><span class="text-slate-200">Company</span></button>
+    <button onclick="switchTab('expenses')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F5</span><span class="text-slate-200">Expense</span></button>
+    <button onclick="switchTab('sales')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F8</span><span class="text-slate-200">Sales</span></button>
+    <button onclick="switchTab('purchase')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F9</span><span class="text-slate-200">Purchase</span></button>
+    <button onclick="switchTab('creditnote')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">Alt+F6</span><span class="text-slate-200">Credit Note</span></button>
+    <button onclick="switchTab('settings')" class="px-2.5 py-1 rounded bg-obsidian-800 hover:bg-obsidian-700 text-[11px] font-semibold whitespace-nowrap flex items-center gap-1.5"><span class="tally-key">F11</span><span class="text-slate-200">Settings</span></button>
+  </footer>
+
+  <!-- ==================== MODALS ==================== -->
+  <!-- Add Company Modal (F3) -->
+  <div id="add-company-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-obsidian-900 border gold-border rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex justify-between items-center">
+        <h3 class="font-brand text-lg font-bold text-gold-400">Company Master (F3)</h3>
+        <button onclick="document.getElementById('add-company-modal').classList.add('hidden')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form onsubmit="handleAddCompany(event)" class="space-y-3">
+        <div><label class="block text-xs text-slate-300 mb-1">Brand Name *</label><input type="text" id="newco-brand" required placeholder="e.g. VEDIKA APPAREL" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div><label class="block text-xs text-slate-300 mb-1">Invoice Prefix *</label><input type="text" id="newco-prefix" required maxlength="6" placeholder="VED" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-gold-300 font-bold text-sm uppercase outline-none" /></div>
+          <div><label class="block text-xs text-slate-300 mb-1">State</label><input type="text" id="newco-state" value="Delhi (07)" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+        </div>
+        <div><label class="block text-xs text-slate-300 mb-1">Trade Name</label><input type="text" id="newco-trade" placeholder="e.g. Namoh Textiles" class="w-full px-3 py-2 rounded-lg bg-obsidian-950 border border-obsidian-700 text-white text-sm outline-none" /></div>
+        <div class="grid grid-cols-3 gap-2">
+          <div><label class="block text-[10px] text-slate-400 mb-1">Category</label><input type="text" id="newco-cat" value="General" class="w-full px-2 py-1.5 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs" /></div>
+          <div><label class="block text-[10px] text-slate-400 mb-1">HSN</label><input type="text" id="newco-hsn" value="6109" class="w-full px-2 py-1.5 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs" /></div>
+          <div><label class="block text-[10px] text-slate-400 mb-1">GST %</label><input type="number" id="newco-gst" value="5" min="0" max="28" step="0.01" class="w-full px-2 py-1.5 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs" /></div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 text-xs font-extrabold">Create Isolated Company</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- A4 Letterhead Print Modal -->
+  <div id="invoice-modal" class="hidden fixed inset-0 z-50 bg-black/85 overflow-y-auto p-3 sm:p-6 flex items-start justify-center">
+    <div class="w-full max-w-3xl bg-white rounded-2xl shadow-2xl overflow-hidden my-auto">
+      <div class="bg-obsidian-950 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 no-print">
+        <span class="text-xs font-bold text-gold-400 flex items-center gap-2">
+          <i data-lucide="file-text" class="w-4 h-4"></i> A4 Letterhead Preview
+          <span id="inv-modal-eway-badge" class="hidden px-2 py-0.5 rounded bg-amber-500/20 border border-gold-400 text-gold-300 text-[10px]">⚠️ E-Way Bill Required</span>
+        </span>
+        <div class="flex items-center gap-2">
+          <button onclick="shareCurrentInvoiceWhatsApp()" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i> WhatsApp</button>
+          <button onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-gold-400 text-obsidian-950 text-xs font-extrabold flex items-center gap-1"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print / PDF</button>
+          <button onclick="document.getElementById('invoice-modal').classList.add('hidden')" class="p-1 text-slate-300 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+      </div>
+
+      <div id="printable-invoice-area" class="p-8 bg-white text-slate-900 flex flex-col min-h-[820px]">
+        <div class="flex flex-col sm:flex-row justify-between items-start gap-4 pb-4">
+          <div class="flex items-center gap-3.5">
+            <img id="inv-logo-img" class="hidden h-14 max-w-[140px] object-contain" alt="Logo" />
+            <div id="inv-logo-fallback" class="w-14 h-14 rounded-xl bg-obsidian-950 text-gold-400 flex items-center justify-center font-brand font-extrabold text-2xl"></div>
+            <div>
+              <h1 id="inv-brand-name" class="font-brand text-3xl font-extrabold text-obsidian-950 leading-none">KRIBLI</h1>
+              <p class="text-[10px] font-bold uppercase tracking-widest text-emeraldteal-800 mt-1">TAX INVOICE</p>
+            </div>
+          </div>
+          <div class="sm:text-right text-xs text-slate-600 leading-relaxed max-w-xs">
+            <p id="inv-trade-name" class="font-bold text-slate-900 text-sm uppercase"></p>
+            <p id="inv-brand-address" class="whitespace-pre-line mt-0.5"></p>
+            <p>Ph: <strong id="inv-brand-phone" class="text-slate-900"></strong></p>
+            <p>GSTIN: <strong id="inv-brand-gstin" class="text-slate-900"></strong></p>
+          </div>
+        </div>
+        <div class="flex items-center"><div class="h-1.5 flex-1 bg-gold-400"></div><div class="h-1.5 w-36 bg-emeraldteal-800"></div></div>
+        <div class="py-4 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-400">Bill To (<span id="inv-cust-type">B2B</span>)</p>
+            <p id="inv-cust-name" class="text-sm font-extrabold text-slate-900 mt-0.5"></p>
+            <p id="inv-cust-address" class="text-slate-600"></p>
+            <p id="inv-cust-state" class="text-slate-600"></p>
+            <p id="inv-cust-phone" class="text-slate-600"></p>
+            <p id="inv-cust-gstin" class="text-slate-900 font-bold"></p>
+          </div>
+          <div class="sm:text-right space-y-1">
+            <span id="inv-doc-type" class="inline-block bg-emeraldteal-800 text-white text-[10px] font-bold uppercase px-2.5 py-0.5 rounded">TAX INVOICE</span>
+            <p class="text-slate-500">Invoice No.: <strong id="inv-no" class="text-slate-900 font-mono"></strong></p>
+            <p class="text-slate-500">Date: <strong id="inv-date" class="text-slate-900"></strong></p>
+            <p class="text-slate-500">Supply: <strong id="inv-supply-label" class="text-slate-900"></strong></p>
+          </div>
+        </div>
+        <div class="py-4 flex-1">
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-obsidian-950 text-gold-400 uppercase text-[10px]">
+                <th class="py-2 px-3 text-left w-8">#</th><th class="py-2 px-3 text-left">Description</th>
+                <th class="py-2 px-3 text-center w-20">HSN</th><th class="py-2 px-3 text-center w-14">GST%</th>
+                <th class="py-2 px-3 text-center w-14">Qty</th><th class="py-2 px-3 text-right w-24">Rate</th><th class="py-2 px-3 text-right w-28">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="inv-items-tbody" class="divide-y divide-slate-200 border-b border-slate-300"></tbody>
+          </table>
+        </div>
+        <div class="flex flex-col sm:flex-row justify-between gap-6 pt-4 border-t border-slate-200 text-xs">
+          <div class="flex-1 space-y-2.5">
+            <div><p class="text-[10px] font-bold uppercase text-slate-400">Bank / UPI Details</p><p id="inv-bank-details" class="text-slate-700 whitespace-pre-line mt-0.5"></p></div>
+            <div><p class="text-[10px] font-bold uppercase text-slate-400">Terms &amp; Conditions</p><p id="inv-terms" class="text-slate-600 whitespace-pre-line text-[11px]"></p></div>
+          </div>
+          <div class="w-full sm:w-64 space-y-1.5">
+            <div class="flex justify-between"><span class="text-slate-600">Taxable Value</span><strong id="inv-taxable">₹0.00</strong></div>
+            <div id="inv-tax-rows" class="space-y-1"></div>
+            <div class="flex justify-between py-2 px-3 bg-obsidian-950 text-white rounded-lg text-sm font-extrabold"><span class="text-gold-400">Grand Total</span><span id="inv-grand-total">₹0.00</span></div>
+          </div>
+        </div>
+        <div class="mt-8 pt-4 flex justify-between items-end text-xs border-t border-slate-100">
+          <p class="text-slate-400 text-[10px]">Thank you for choosing <strong id="inv-footer-brand" class="text-slate-700">KRIBLI</strong>!</p>
+          <div class="text-center min-w-[160px]">
+            <p class="font-bold text-slate-800 mb-1">For <span id="inv-sign-trade">NAMOH</span></p>
+            <div class="h-12 flex items-center justify-center"><img id="inv-sig-img" class="hidden max-h-12 max-w-[140px] object-contain" alt="Sign" /></div>
+            <div class="border-t border-slate-400 pt-1 text-slate-500 text-[10px]">Authorised Signatory</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attachment Preview Modal -->
+  <div id="file-modal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 no-print" onclick="this.classList.add('hidden')">
+    <div class="bg-obsidian-900 border border-obsidian-700 rounded-2xl max-w-2xl w-full p-4" onclick="event.stopPropagation()">
+      <div class="flex justify-between items-center mb-3 pb-2 border-b border-obsidian-700">
+        <h3 id="file-modal-name" class="font-bold text-sm text-gold-400 truncate">File</h3>
+        <button onclick="document.getElementById('file-modal').classList.add('hidden')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="file-modal-body" class="flex justify-center items-center max-h-[70vh] overflow-auto"></div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 no-print">
+    <div class="bg-obsidian-900 border border-obsidian-700 rounded-2xl max-w-sm w-full p-5 space-y-4">
+      <h3 id="confirm-title" class="font-bold text-base text-white">Confirm</h3>
+      <p id="confirm-message" class="text-xs text-slate-300"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirm-cancel" class="px-4 py-1.5 rounded-lg bg-obsidian-800 text-slate-300 text-xs font-bold">Cancel</button>
+        <button id="confirm-ok" class="px-4 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCRIPT ==================== -->
+  <script>
+    const STORAGE_KEY = 'kriblibooks_tally_v2';
+    const DEFAULT_LOGO_SVG = `<svg viewBox="0 0 64 64" class="w-full h-full"><rect width="64" height="64" fill="#060708"/><path d="M32 10c6 0 11 5 11 11 6 0 11 5 11 11s-5 11-11 11c0 6-5 11-11 11s-11-5-11-11c-6 0-11-5-11-11s5-11 11-11c0-6 5-11 11-11z" fill="#0B4F4A" stroke="#D4AF37" stroke-width="2"/><text x="32" y="40" text-anchor="middle" fill="#D4AF37" font-family="Playfair Display, Georgia, serif" font-size="28" font-weight="800">K</text></svg>`;
+
+    let db = {
+      activeCompanyId: '',
+      activeFY: '2026-27',
+      appPin: '',
+      companies: []
+    };
+
+    let currentCustomerType = 'B2B';
+    let currentSupplyType = 'local';
+    let selectedPurchaseFile = null;
+    let currentPreviewInvoiceId = null;
+    let pendingBulkRows = [];
+
+    const fmtINR = (n) => ((Number(n) || 0) < 0 ? '-' : '') + '₹' + Math.abs(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const fmtINR2 = (n) => ((Number(n) || 0) < 0 ? '-' : '') + '₹' + Math.abs(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const getFYShort = (fy) => (fy || '2026-27').replace(/^20/, '');
+
+    function getActiveCompany() {
+      return db.companies.find(c => c.id === db.activeCompanyId) || db.companies[0];
+    }
+
+    function createDefaultKribli() {
+      const today = new Date().toISOString().split('T')[0];
+      return {
+        id: 'CO-KRIBLI-1',
+        brandName: 'KRIBLI',
+        tradeName: 'NAMOH / Namoh Textiles',
+        gstin: '07AABCK1234F1Z2',
+        address: 'N-118/272, Wazirpur Village,\nAshok Vihar, Delhi - 110052',
+        phone: '9310398513',
+        invoicePrefix: 'KRB',
+        defaultState: 'Delhi (07)',
+        bankDetails: 'Bank: HDFC Bank\nA/C: 50200012345678 | IFSC: HDFC0000123\nUPI: 9310398513@hdfcbank',
+        terms: '1. Goods once sold will not be taken back.\n2. Subject to Delhi jurisdiction only.',
+        logoDataUrl: '',
+        signatureDataUrl: '',
+        strictStockLock: true,
+        fySeq: { '2026-27': 1 },
+        categories: [{ id: 'CAT-1', name: 'Imitation Jewellery', hsn: '7117', gstRate: 3 }],
+        purchases: [{
+          id: 'PUR-SEED-1', supplier: 'Shree Balaji Imitation Works', billNo: 'SB-2026-101', date: today,
+          categoryName: 'Imitation Jewellery', hsn: '7117', gstRate: 3, taxableAmount: 10000, gstAmount: 300, totalAmount: 10300,
+          notes: 'Sample opening bulk purchase bill', file: null
+        }],
+        sales: [],
+        creditNotes: [],
+        expenses: []
+      };
+    }
+
+    function loadDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && Array.isArray(p.companies) && p.companies.length > 0) {
+            db = p;
+            db.activeFY = db.activeFY || '2026-27';
+            db.companies.forEach(c => {
+              c.creditNotes = c.creditNotes || [];
+              c.expenses = c.expenses || [];
+              c.fySeq = c.fySeq || {};
+            });
+            return;
+          }
+        }
+      } catch (e) {}
+      const k = createDefaultKribli();
+      db = { activeCompanyId: k.id, activeFY: '2026-27', appPin: '', companies: [k] };
+      saveDB();
+    }
+
+    function saveDB() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
+      catch (e) { showToast('Storage full! Export JSON backup.', 'error'); }
+    }
+
+    function getNextFYInvNo(co) {
+      const fy = db.activeFY || '2026-27';
+      const seq = (co.fySeq && co.fySeq[fy]) ? co.fySeq[fy] : 1;
+      return `${co.invoicePrefix}/${getFYShort(fy)}/${String(seq).padStart(3, '0')}`;
+    }
+
+    function bumpFYInvSeq(co) {
+      const fy = db.activeFY || '2026-27';
+      co.fySeq = co.fySeq || {};
+      co.fySeq[fy] = (co.fySeq[fy] || 1) + 1;
+    }
+
+    function getCompanyStats(co) {
+      const totalPurchase = co.purchases.reduce((s, p) => s + Number(p.taxableAmount || 0), 0);
+      const totalITC = co.purchases.reduce((s, p) => s + Number(p.gstAmount || 0), 0);
+      const grossSales = co.sales.reduce((s, b) => s + Number(b.taxableAmount || 0), 0);
+      const grossOutputGST = co.sales.reduce((s, b) => s + Number(b.gstAmount || 0), 0);
+      const totalReturns = (co.creditNotes || []).reduce((s, c) => s + Number(c.taxableAmount || 0), 0);
+      const totalReturnGST = (co.creditNotes || []).reduce((s, c) => s + Number(c.gstAmount || 0), 0);
+      const totalExpenses = (co.expenses || []).reduce((s, e) => s + Number(e.amount || 0), 0);
+
+      const netSales = grossSales - totalReturns;
+      const netOutputGST = grossOutputGST - totalReturnGST;
+      const remPool = totalPurchase - netSales;
+      const remITC = totalITC - netOutputGST;
+      const netProfit = netSales - (totalPurchase + totalExpenses);
+      const remPct = totalPurchase > 0 ? Math.max(0, Math.min(100, Math.round((remPool / totalPurchase) * 100))) : 0;
+      let status = 'in_stock';
+      if (remPool <= 0) status = 'stock_out';
+      else if (totalPurchase > 0 && remPct < 20) status = 'low_pool';
+      return { totalPurchase, totalITC, grossSales, netSales, totalReturns, netOutputGST, totalExpenses, remPool, remITC, netProfit, remPct, status };
+    }
+
+    // ==================== PIN LOCK ====================
+    function lockAppNow() {
+      if (!db.appPin) { showToast('Set a 4-digit PIN in Settings (F11) first.', 'info'); switchTab('settings'); return; }
+      document.getElementById('pin-unlock-input').value = '';
+      document.getElementById('pin-unlock-error').classList.add('hidden');
+      document.getElementById('pin-lock-screen').classList.remove('hidden');
+      setTimeout(() => document.getElementById('pin-unlock-input').focus(), 100);
+    }
+    function verifyUnlockPin() {
+      if (document.getElementById('pin-unlock-input').value === db.appPin) {
+        document.getElementById('pin-lock-screen').classList.add('hidden');
+        showToast('Unlocked!', 'success');
+      } else {
+        document.getElementById('pin-unlock-error').classList.remove('hidden');
+      }
+    }
+    function saveAppPin() {
+      const p = document.getElementById('set-pin-input').value.trim();
+      if (!/^\d{4}$/.test(p)) { showToast('Enter exactly 4 digits.', 'error'); return; }
+      db.appPin = p; saveDB(); updatePinStatusUI();
+      document.getElementById('set-pin-input').value = '';
+      showToast('4-Digit App PIN enabled!', 'success');
+    }
+    function disableAppPin() {
+      db.appPin = ''; saveDB(); updatePinStatusUI();
+      showToast('App PIN disabled.', 'info');
+    }
+    function updatePinStatusUI() {
+      document.getElementById('pin-status-text').textContent = db.appPin ? 'Enabled (Protected)' : 'Disabled';
+      document.getElementById('pin-status-text').className = db.appPin ? 'text-emerald-400 font-bold' : 'text-slate-400';
+    }
+
+    // ==================== NAVIGATION & SHORTCUTS ====================
+    function switchTab(tabId) {
+      document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+      document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.className = active
+          ? 'nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-gold-400 to-gold-500 text-obsidian-950 flex items-center justify-between shadow'
+          : 'nav-btn w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-obsidian-800 hover:text-gold-300 flex items-center justify-between transition';
+      });
+      if (tabId === 'purchase') populatePurchaseCategorySelect();
+      if (tabId === 'sales') { updateInvoiceNoField(); recalcSalesTotals(); }
+      if (tabId === 'creditnote') populateCreditNoteInvoices();
+      if (tabId === 'settings') { loadSettingsForm(); updatePinStatusUI(); }
+      document.getElementById('app-sidebar').classList.add('-translate-x-full');
+      document.getElementById('sidebar-overlay').classList.add('hidden');
+      lucide.createIcons();
+    }
+
+    function toggleMobileSidebar() {
+      document.getElementById('app-sidebar').classList.toggle('-translate-x-full');
+      document.getElementById('sidebar-overlay').classList.toggle('hidden');
+    }
+
+    function changeFinancialYear(fy) {
+      db.activeFY = fy; saveDB();
+      document.getElementById('sidebar-fy-pill').textContent = `FY ${getFYShort(fy)}`;
+      updateInvoiceNoField();
+      showToast(`Financial Year changed to ${fy}`, 'info');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (!document.getElementById('pin-lock-screen').classList.contains('hidden')) return;
+      if (e.altKey && e.key === 'F6') { e.preventDefault(); switchTab('creditnote'); return; }
+      if (e.key === 'F1') { e.preventDefault(); switchTab('dashboard'); }
+      else if (e.key === 'F2') { e.preventDefault(); switchTab('history'); }
+      else if (e.key === 'F3') { e.preventDefault(); openAddCompanyModal(); }
+      else if (e.key === 'F5') { e.preventDefault(); switchTab('expenses'); }
+      else if (e.key === 'F8') { e.preventDefault(); switchTab('sales'); }
+      else if (e.key === 'F9') { e.preventDefault(); switchTab('purchase'); }
+      else if (e.key === 'F11') { e.preventDefault(); switchTab('settings'); }
+    });
+
+    // ==================== MULTI-COMPANY ====================
+    function switchCompany(id) {
+      db.activeCompanyId = id; saveDB();
+      populatePurchaseCategorySelect(); resetSalesForm(); renderAll(); loadSettingsForm();
+      showToast(`Switched to ${getActiveCompany().brandName}`, 'info');
+    }
+    function openAddCompanyModal() { document.getElementById('add-company-modal').classList.remove('hidden'); }
+    function handleAddCompany(e) {
+      e.preventDefault();
+      const brandName = document.getElementById('newco-brand').value.trim();
+      const prefix = document.getElementById('newco-prefix').value.trim().toUpperCase();
+      const co = {
+        id: 'CO-' + Date.now(), brandName,
+        tradeName: document.getElementById('newco-trade').value.trim() || brandName,
+        gstin: '', address: '', phone: '', invoicePrefix: prefix || 'INV',
+        defaultState: document.getElementById('newco-state').value.trim() || 'Delhi (07)',
+        bankDetails: '', terms: '1. Goods once sold will not be taken back.',
+        logoDataUrl: '', signatureDataUrl: '', strictStockLock: true, fySeq: {},
+        categories: [{ id: 'CAT-' + Date.now(), name: document.getElementById('newco-cat').value.trim() || 'General', hsn: document.getElementById('newco-hsn').value.trim() || '6109', gstRate: parseFloat(document.getElementById('newco-gst').value) || 0 }],
+        purchases: [], sales: [], creditNotes: [], expenses: []
+      };
+      db.companies.push(co); db.activeCompanyId = co.id; saveDB();
+      document.getElementById('add-company-modal').classList.add('hidden'); e.target.reset();
+      populatePurchaseCategorySelect(); resetSalesForm(); renderAll(); loadSettingsForm();
+      showToast(`Company "${brandName}" created!`, 'success');
+    }
+    function deleteActiveCompany() {
+      if (db.companies.length <= 1) return;
+      const co = getActiveCompany();
+      openConfirm(`Delete ${co.brandName}?`, 'All data for this company will be removed permanently.', () => {
+        db.companies = db.companies.filter(c => c.id !== co.id); db.activeCompanyId = db.companies[0].id;
+        saveDB(); renderAll(); loadSettingsForm(); showToast(`${co.brandName} deleted.`, 'info');
+      });
+    }
+    function toggleStrictLock(val) { getActiveCompany().strictStockLock = val; saveDB(); recalcSalesTotals(); }
+
+    // ==================== RENDER ALL ====================
+    function renderAll() {
+      const co = getActiveCompany();
+      const st = getCompanyStats(co);
+
+      // Logos (Top-left & Lock Screen)
+      const logoHTML = co.logoDataUrl ? `<img src="${co.logoDataUrl}" class="w-full h-full object-contain bg-obsidian-950" alt="Logo"/>` : DEFAULT_LOGO_SVG;
+      document.getElementById('topbar-logo-wrap').innerHTML = logoHTML;
+      document.getElementById('lock-logo-wrap').innerHTML = logoHTML;
+      document.getElementById('topbar-company-name').textContent = co.brandName;
+      document.getElementById('fy-selector').value = db.activeFY;
+      document.getElementById('sidebar-fy-pill').textContent = `FY ${getFYShort(db.activeFY)}`;
+
+      document.getElementById('company-switcher').innerHTML = db.companies.map(c => `<option value="${c.id}" ${c.id === co.id ? 'selected' : ''}>${esc(c.brandName)} (${esc(c.invoicePrefix)})</option>`).join('');
+      document.getElementById('dash-company-title').textContent = `${co.brandName} — Dashboard`;
+      document.getElementById('dash-trade-subtitle').textContent = co.tradeName || '';
+      document.getElementById('pur-company-name').textContent = co.brandName;
+      document.getElementById('sales-company-name').textContent = co.brandName;
+      document.getElementById('cat-company-name').textContent = co.brandName;
+      document.getElementById('strict-lock-toggle').checked = !!co.strictStockLock;
+
+      // KPIs
+      document.getElementById('stat-total-purchase').textContent = fmtINR(st.totalPurchase);
+      document.getElementById('stat-total-itc').textContent = fmtINR2(st.totalITC);
+      document.getElementById('stat-remaining-pool').textContent = fmtINR(st.remPool);
+      document.getElementById('stat-remaining-itc').textContent = fmtINR2(st.remITC);
+      document.getElementById('stat-total-sales').textContent = fmtINR(st.netSales);
+      document.getElementById('stat-total-returns').textContent = fmtINR(st.totalReturns);
+      document.getElementById('stat-total-expenses').textContent = fmtINR(st.totalExpenses);
+      document.getElementById('stat-total-output-gst').textContent = fmtINR2(st.netOutputGST);
+      document.getElementById('stat-net-profit').textContent = fmtINR(st.netProfit);
+      document.getElementById('stat-net-tax-badge').textContent = st.remITC >= 0 ? `ITC Carry Fwd: ${fmtINR2(st.remITC)}` : `Net GST Payable: ${fmtINR2(Math.abs(st.remITC))}`;
+
+      document.getElementById('pool-percent-text').textContent = `${st.remPct}%`;
+      const bar = document.getElementById('pool-progress-bar'); bar.style.width = `${st.remPct}%`;
+      document.getElementById('bar-used-val').textContent = fmtINR(st.netSales);
+      document.getElementById('bar-rem-val').textContent = fmtINR(Math.max(0, st.remPool));
+
+      const sb = document.getElementById('sidebar-status-badge'), pill = document.getElementById('dashboard-status-pill'), banner = document.getElementById('dashboard-alert-banner');
+      if (st.status === 'stock_out') {
+        sb.className = 'flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/40 text-rose-300 text-[11px] font-bold';
+        sb.innerHTML = `<span>STOCK OUT</span><span>${fmtINR(st.remPool)}</span>`;
+        pill.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-300'; pill.textContent = 'STOCK OUT';
+        bar.className = 'h-full rounded-full bg-rose-500';
+        banner.className = 'rounded-xl p-4 border border-rose-500/40 bg-rose-950/50 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+        document.getElementById('alert-icon-wrap').innerHTML = '<i data-lucide="alert-octagon" class="w-5 h-5 text-rose-400"></i>';
+        document.getElementById('alert-title').textContent = `STOCK OUT — Input Pool Khatam!`;
+        document.getElementById('alert-desc').textContent = `Add a Purchase Voucher (F9) to replenish taxable value.`;
+      } else if (st.status === 'low_pool') {
+        sb.className = 'flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-950/60 border border-gold-400/40 text-gold-300 text-[11px] font-bold';
+        sb.innerHTML = `<span>LOW (&lt;20%)</span><span>${fmtINR(st.remPool)}</span>`;
+        pill.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold bg-gold-400/20 text-gold-300'; pill.textContent = 'LOW';
+        bar.className = 'h-full rounded-full bg-gradient-to-r from-gold-500 to-amber-400';
+        banner.className = 'rounded-xl p-4 border border-gold-400/40 bg-amber-950/40 text-gold-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+        document.getElementById('alert-icon-wrap').innerHTML = '<i data-lucide="alert-triangle" class="w-5 h-5 text-gold-400"></i>';
+        document.getElementById('alert-title').textContent = `LOW STOCK Alert (<20% Pool Remaining)`;
+        document.getElementById('alert-desc').textContent = `Only ${fmtINR(st.remPool)} taxable pool left.`;
+      } else {
+        sb.className = 'flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-emeraldteal-900/60 border border-emeraldteal-700/60 text-emerald-300 text-[11px] font-bold';
+        sb.innerHTML = `<span>Pool: In Stock</span><span>${fmtINR(st.remPool)}</span>`;
+        pill.className = 'px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300'; pill.textContent = 'In Stock';
+        bar.className = 'h-full rounded-full bg-gradient-to-r from-emeraldteal-700 to-emerald-400';
+        banner.className = 'hidden';
+      }
+
+      document.getElementById('rep-out-taxable').textContent = fmtINR2(st.netSales);
+      document.getElementById('rep-out-tax').textContent = fmtINR2(st.netOutputGST);
+      document.getElementById('rep-in-itc').textContent = fmtINR2(st.totalITC);
+      document.getElementById('rep-net-label').textContent = st.remITC >= 0 ? 'Net ITC Carry Fwd' : 'Net GST Payable';
+      document.getElementById('rep-net-val').textContent = fmtINR2(Math.abs(st.remITC));
+
+      renderRecent(); renderPurchaseTable(); renderSalesHistory(); renderCreditNotes(); renderExpenses(); renderCategoriesList();
+      lucide.createIcons();
+    }
+
+    function renderRecent() {
+      const co = getActiveCompany();
+      document.getElementById('recent-purchases-list').innerHTML = co.purchases.length === 0 ? '<p class="p-4 text-center text-xs text-slate-500">No purchases yet.</p>'
+        : co.purchases.slice().reverse().slice(0, 4).map(p => `<div class="px-4 py-2.5 flex justify-between text-xs"><div><p class="font-bold text-white">${esc(p.supplier)}</p><p class="text-[10px] text-slate-400">${esc(p.billNo)} • ${p.date}</p></div><div class="text-right"><p class="font-bold text-emerald-300">+${fmtINR(p.taxableAmount)}</p><p class="text-[10px] text-gold-300">ITC: ${fmtINR2(p.gstAmount)}</p></div></div>`).join('');
+      document.getElementById('recent-sales-list').innerHTML = co.sales.length === 0 ? '<p class="p-4 text-center text-xs text-slate-500">No sales yet.</p>'
+        : co.sales.slice().reverse().slice(0, 4).map(s => `<div class="px-4 py-2.5 flex justify-between text-xs cursor-pointer hover:bg-obsidian-800/40" onclick="openInvoiceModal('${s.id}')"><div><p class="font-bold text-white">${esc(s.customerName)}</p><p class="text-[10px] text-slate-400 font-mono">${esc(s.invoiceNo)}</p></div><div class="text-right"><p class="font-bold text-gold-300">${fmtINR(s.grandTotal)}</p><p class="text-[10px] text-emerald-400">Print A4</p></div></div>`).join('');
+    }
+
+    // ==================== PURCHASE ====================
+    function populatePurchaseCategorySelect() {
+      const co = getActiveCompany();
+      document.getElementById('pur-category').innerHTML = co.categories.map(c => `<option value="${c.id}">${esc(c.name)} (HSN ${esc(c.hsn)} @ ${c.gstRate}%)</option>`).join('');
+      onPurchaseCategoryChange();
+    }
+    function onPurchaseCategoryChange() {
+      const cat = getActiveCompany().categories.find(c => c.id === document.getElementById('pur-category').value);
+      if (cat) { document.getElementById('pur-hsn').value = cat.hsn; document.getElementById('pur-gst-rate').value = cat.gstRate; }
+      calcPurchasePreview();
+    }
+    function calcPurchasePreview() {
+      const t = parseFloat(document.getElementById('pur-taxable').value) || 0, r = parseFloat(document.getElementById('pur-gst-rate').value) || 0, g = t * (r / 100);
+      document.getElementById('pur-prev-taxable').textContent = fmtINR2(t);
+      document.getElementById('pur-prev-gst').textContent = fmtINR2(g);
+      document.getElementById('pur-prev-total').textContent = fmtINR2(t + g);
+    }
+    function handlePurchaseFileSelect(e) {
+      const f = e.target.files[0]; if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { showToast('Max 2MB allowed.', 'error'); return; }
+      const r = new FileReader(); r.onload = (ev) => { selectedPurchaseFile = { name: f.name, type: f.type, dataUrl: ev.target.result }; document.getElementById('pur-file-name').textContent = f.name; };
+      r.readAsDataURL(f);
+    }
+    function handlePurchaseSubmit(e) {
+      e.preventDefault();
+      const co = getActiveCompany();
+      const cat = co.categories.find(c => c.id === document.getElementById('pur-category').value);
+      const t = parseFloat(document.getElementById('pur-taxable').value) || 0, r = parseFloat(document.getElementById('pur-gst-rate').value) || 0, g = +(t * (r / 100)).toFixed(2);
+      co.purchases.push({ id: 'PUR-' + Date.now(), supplier: document.getElementById('pur-supplier').value.trim(), billNo: document.getElementById('pur-billno').value.trim(), date: document.getElementById('pur-date').value, categoryName: cat ? cat.name : 'General', hsn: document.getElementById('pur-hsn').value.trim(), gstRate: r, taxableAmount: t, gstAmount: g, totalAmount: +(t + g).toFixed(2), notes: document.getElementById('pur-notes').value.trim(), file: selectedPurchaseFile });
+      saveDB(); resetPurchaseForm(); renderAll(); showToast(`Purchase saved! +${fmtINR(t)} added to pool.`, 'success');
+    }
+    function resetPurchaseForm() {
+      document.getElementById('purchase-form').reset();
+      document.getElementById('pur-date').value = new Date().toISOString().split('T')[0];
+      selectedPurchaseFile = null; document.getElementById('pur-file-name').textContent = 'No file selected';
+      populatePurchaseCategorySelect();
+    }
+    function renderPurchaseTable() {
+      const co = getActiveCompany(); document.getElementById('pur-count-badge').textContent = co.purchases.length;
+      document.getElementById('purchase-ledger-tbody').innerHTML = co.purchases.length === 0 ? '<tr><td colspan="9" class="p-5 text-center text-slate-500">No purchase bills.</td></tr>'
+        : co.purchases.slice().reverse().map(p => `<tr class="hover:bg-obsidian-800/40"><td class="px-3.5 py-2.5 text-slate-300">${p.date}</td><td class="px-3.5 py-2.5 font-bold text-white">${esc(p.billNo)}</td><td class="px-3.5 py-2.5 text-slate-200">${esc(p.supplier)}</td><td class="px-3.5 py-2.5 text-slate-400">${esc(p.categoryName)} (${esc(p.hsn)})</td><td class="px-3.5 py-2.5 text-right font-bold text-white">${fmtINR2(p.taxableAmount)}</td><td class="px-3.5 py-2.5 text-right text-gold-300">${fmtINR2(p.gstAmount)}</td><td class="px-3.5 py-2.5 text-right font-extrabold text-emerald-300">${fmtINR2(p.totalAmount)}</td><td class="px-3.5 py-2.5 text-center">${p.file ? `<button onclick="viewPurchaseFile('${p.id}')" class="text-gold-400 font-bold hover:underline">View</button>` : '—'}</td><td class="px-3.5 py-2.5 text-right"><button onclick="deletePurchase('${p.id}')" class="text-rose-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td></tr>`).join('');
+    }
+    function viewPurchaseFile(id) {
+      const p = getActiveCompany().purchases.find(x => x.id === id); if (!p || !p.file) return;
+      document.getElementById('file-modal-name').textContent = `${p.billNo} — ${p.file.name}`;
+      document.getElementById('file-modal-body').innerHTML = (p.file.type || '').startsWith('image/') ? `<img src="${p.file.dataUrl}" class="max-w-full rounded-lg"/>` : `<a href="${p.file.dataUrl}" download="${p.file.name}" class="px-4 py-2 bg-gold-400 text-obsidian-950 rounded-lg text-xs font-bold">Download PDF</a>`;
+      document.getElementById('file-modal').classList.remove('hidden');
+    }
+    function deletePurchase(id) { openConfirm('Delete Purchase?', 'Pool will decrease.', () => { const co = getActiveCompany(); co.purchases = co.purchases.filter(p => p.id !== id); saveDB(); renderAll(); }); }
+
+    // ==================== SALES VOUCHER ====================
+    function updateInvoiceNoField() {
+      const co = getActiveCompany();
+      document.getElementById('sale-inv-no').value = getNextFYInvNo(co);
+      document.getElementById('sale-cust-state').value = co.defaultState || 'Delhi (07)';
+    }
+    function setCustomerType(t) {
+      currentCustomerType = t;
+      document.getElementById('toggle-b2b').className = t === 'B2B' ? 'px-3 py-1 rounded text-xs font-bold bg-gold-400 text-obsidian-950' : 'px-3 py-1 rounded text-xs font-semibold text-slate-300';
+      document.getElementById('toggle-b2c').className = t === 'B2C' ? 'px-3 py-1 rounded text-xs font-bold bg-gold-400 text-obsidian-950' : 'px-3 py-1 rounded text-xs font-semibold text-slate-300';
+      document.getElementById('sale-gstin-wrap').classList.toggle('opacity-40', t === 'B2C');
+      recalcSalesTotals();
+    }
+    function setSupplyType(t) {
+      currentSupplyType = t;
+      document.getElementById('toggle-local').className = t === 'local' ? 'px-3 py-1 rounded text-xs font-bold bg-emeraldteal-700 text-white' : 'px-3 py-1 rounded text-xs font-semibold text-slate-300';
+      document.getElementById('toggle-interstate').className = t === 'interstate' ? 'px-3 py-1 rounded text-xs font-bold bg-emeraldteal-700 text-white' : 'px-3 py-1 rounded text-xs font-semibold text-slate-300';
+      recalcSalesTotals();
+    }
+    function addSaleItemRow(desc = '', qty = 1, rate = '') {
+      const co = getActiveCompany(), tb = document.getElementById('sale-items-tbody'), cat = co.categories[0] || { hsn: '7117', gstRate: 3 };
+      const tr = document.createElement('tr'); tr.className = 'sale-item-row';
+      tr.innerHTML = `<td class="px-2.5 py-2 text-slate-500 row-num">${tb.children.length + 1}</td>
+        <td class="px-2.5 py-2"><input type="text" required value="${esc(desc)}" placeholder="Item description" class="item-desc w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs outline-none"/></td>
+        <td class="px-2.5 py-2"><select onchange="onSaleRowCatChange(this)" class="item-cat w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs">${co.categories.map(c => `<option value="${c.id}" data-hsn="${esc(c.hsn)}" data-gst="${c.gstRate}">${esc(c.name)}</option>`).join('')}</select></td>
+        <td class="px-2.5 py-2"><input type="text" value="${esc(cat.hsn)}" class="item-hsn w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-slate-300 text-xs"/></td>
+        <td class="px-2.5 py-2"><input type="number" step="0.01" min="0" value="${cat.gstRate}" oninput="recalcSalesTotals()" class="item-gst w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-gold-300 font-bold text-xs"/></td>
+        <td class="px-2.5 py-2"><input type="number" required min="1" value="${qty}" oninput="recalcSalesTotals()" class="item-qty w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs"/></td>
+        <td class="px-2.5 py-2"><input type="number" required min="0.01" step="0.01" value="${rate}" placeholder="0" oninput="recalcSalesTotals()" class="item-rate w-full px-2 py-1 rounded bg-obsidian-950 border border-obsidian-700 text-white text-xs"/></td>
+        <td class="px-2.5 py-2 text-right font-bold text-white item-amount">₹0.00</td>
+        <td class="px-2 py-2 text-center"><button type="button" onclick="removeSaleRow(this)" class="text-slate-500 hover:text-rose-400">×</button></td>`;
+      tb.appendChild(tr); recalcSalesTotals();
+    }
+    function onSaleRowCatChange(sel) { const o = sel.options[sel.selectedIndex], r = sel.closest('tr'); r.querySelector('.item-hsn').value = o.dataset.hsn || ''; r.querySelector('.item-gst').value = o.dataset.gst || '0'; recalcSalesTotals(); }
+    function removeSaleRow(btn) { const tb = document.getElementById('sale-items-tbody'); if (tb.children.length <= 1) return; btn.closest('tr').remove(); [...tb.children].forEach((r, i) => r.querySelector('.row-num').textContent = i + 1); recalcSalesTotals(); }
+    function recalcSalesTotals() {
+      const co = getActiveCompany(), st = getCompanyStats(co), inc = document.getElementById('sale-include-gst').checked;
+      let sub = 0, gst = 0;
+      document.querySelectorAll('#sale-items-tbody .sale-item-row').forEach(r => {
+        const a = (parseFloat(r.querySelector('.item-qty').value) || 0) * (parseFloat(r.querySelector('.item-rate').value) || 0);
+        sub += a; if (inc) gst += a * ((parseFloat(r.querySelector('.item-gst').value) || 0) / 100);
+        r.querySelector('.item-amount').textContent = fmtINR2(a);
+      });
+      const grand = sub + gst;
+      document.getElementById('sale-subtotal').textContent = fmtINR2(sub);
+      document.getElementById('sale-tax-rows').innerHTML = !inc ? '<div class="flex justify-between"><span>Tax</span><span>Non-GST</span></div>'
+        : currentSupplyType === 'interstate' ? `<div class="flex justify-between"><span>IGST</span><span>${fmtINR2(gst)}</span></div>`
+        : `<div class="flex justify-between"><span>CGST (50%)</span><span>${fmtINR2(gst/2)}</span></div><div class="flex justify-between"><span>SGST (50%)</span><span>${fmtINR2(gst/2)}</span></div>`;
+      document.getElementById('sale-grand-total').textContent = fmtINR2(grand);
+
+      // E-Way Bill > ₹50,000 reminder
+      document.getElementById('eway-bill-alert').classList.toggle('hidden', !(currentCustomerType === 'B2B' && grand > 50000));
+
+      const remAfter = st.remPool - sub, remEl = document.getElementById('sales-remaining-after');
+      remEl.textContent = fmtINR2(remAfter); remEl.className = remAfter < 0 ? 'ml-1.5 text-rose-400' : 'ml-1.5 text-emerald-300';
+      const warn = document.getElementById('sales-pool-warning'), btn = document.getElementById('sale-submit-btn');
+      if (sub > 0 && remAfter < 0) {
+        warn.classList.remove('hidden');
+        document.getElementById('sales-warn-title').textContent = co.strictStockLock ? 'BLOCKED: Strict Stock Out Lock!' : 'Warning: Exceeds Pool!';
+        document.getElementById('sales-warn-text').textContent = `Bill (${fmtINR2(sub)}) exceeds available pool (${fmtINR2(st.remPool)}).`;
+        btn.disabled = !!co.strictStockLock; btn.classList.toggle('opacity-50', !!co.strictStockLock);
+      } else { warn.classList.add('hidden'); btn.disabled = false; btn.classList.remove('opacity-50'); }
+    }
+    function handleSalesSubmit(e) {
+      e.preventDefault();
+      const co = getActiveCompany(), st = getCompanyStats(co), inc = document.getElementById('sale-include-gst').checked;
+      const items = []; let sub = 0, gst = 0;
+      document.querySelectorAll('#sale-items-tbody .sale-item-row').forEach(r => {
+        const desc = r.querySelector('.item-desc').value.trim(), qty = parseFloat(r.querySelector('.item-qty').value) || 0, rate = parseFloat(r.querySelector('.item-rate').value) || 0, gr = parseFloat(r.querySelector('.item-gst').value) || 0;
+        if (desc && qty > 0) { const amt = +(qty * rate).toFixed(2), ga = inc ? +(amt * (gr / 100)).toFixed(2) : 0; items.push({ desc, hsn: r.querySelector('.item-hsn').value.trim(), gstRate: gr, qty, rate, amount: amt, gstAmt: ga }); sub += amt; gst += ga; }
+      });
+      if (sub <= 0) { showToast('Enter valid items.', 'error'); return; }
+      if (co.strictStockLock && sub > st.remPool) { showToast('Blocked by Strict Stock Out Lock.', 'error'); return; }
+      const bill = {
+        id: 'SALE-' + Date.now(), invoiceNo: document.getElementById('sale-inv-no').value.trim(), date: document.getElementById('sale-date').value,
+        customerType: currentCustomerType, supplyType: currentSupplyType, customerName: document.getElementById('sale-cust-name').value.trim(),
+        customerPhone: document.getElementById('sale-cust-phone').value.trim(), customerGstin: currentCustomerType === 'B2B' ? document.getElementById('sale-cust-gstin').value.trim().toUpperCase() : '',
+        customerState: document.getElementById('sale-cust-state').value.trim() || co.defaultState, customerAddress: document.getElementById('sale-cust-address').value.trim(),
+        includeGst: inc, items, taxableAmount: +sub.toFixed(2), gstAmount: +gst.toFixed(2), grandTotal: +(sub + gst).toFixed(2)
+      };
+      co.sales.push(bill); bumpFYInvSeq(co); saveDB(); renderAll(); resetSalesForm(); openInvoiceModal(bill.id);
+      showToast(`Invoice ${bill.invoiceNo} created!`, 'success');
+    }
+    function resetSalesForm() {
+      document.getElementById('sales-form').reset();
+      document.getElementById('sale-date').value = new Date().toISOString().split('T')[0];
+      updateInvoiceNoField(); setCustomerType('B2B'); setSupplyType('local');
+      document.getElementById('sale-include-gst').checked = true;
+      document.getElementById('sale-items-tbody').innerHTML = ''; addSaleItemRow();
+    }
+
+    // ==================== CREDIT NOTE (Alt+F6) ====================
+    function populateCreditNoteInvoices() {
+      const co = getActiveCompany();
+      const sel = document.getElementById('cn-sale-select');
+      sel.innerHTML = co.sales.length === 0 ? '<option value="">No sales invoices available</option>'
+        : co.sales.slice().reverse().map(s => `<option value="${s.id}">${esc(s.invoiceNo)} — ${esc(s.customerName)} (${fmtINR(s.taxableAmount)})</option>`).join('');
+      document.getElementById('cn-no').value = `CN/${getFYShort(db.activeFY)}/${String((co.creditNotes?.length || 0) + 1).padStart(3, '0')}`;
+      document.getElementById('cn-date').value = new Date().toISOString().split('T')[0];
+      onCreditNoteInvoiceSelect();
+    }
+    function onCreditNoteInvoiceSelect() {
+      const s = getActiveCompany().sales.find(x => x.id === document.getElementById('cn-sale-select').value);
+      if (s) {
+        document.getElementById('cn-taxable').value = s.taxableAmount;
+        document.getElementById('cn-gst-rate').value = s.includeGst && s.items[0] ? s.items[0].gstRate : 0;
+      } else { document.getElementById('cn-taxable').value = ''; document.getElementById('cn-gst-rate').value = 0; }
+      calcCreditNotePreview();
+    }
+    function calcCreditNotePreview() {
+      const t = parseFloat(document.getElementById('cn-taxable').value) || 0, r = parseFloat(document.getElementById('cn-gst-rate').value) || 0, g = t * (r / 100);
+      document.getElementById('cn-prev-taxable').textContent = fmtINR2(t);
+      document.getElementById('cn-prev-gst').textContent = fmtINR2(g);
+      document.getElementById('cn-prev-total').textContent = fmtINR2(t + g);
+    }
+    function handleCreditNoteSubmit(e) {
+      e.preventDefault();
+      const co = getActiveCompany(), s = co.sales.find(x => x.id === document.getElementById('cn-sale-select').value);
+      if (!s) { showToast('Select a valid invoice.', 'error'); return; }
+      const t = parseFloat(document.getElementById('cn-taxable').value) || 0, r = parseFloat(document.getElementById('cn-gst-rate').value) || 0, g = +(t * (r / 100)).toFixed(2);
+      if (t <= 0 || t > s.taxableAmount) { showToast('Return value cannot exceed invoice taxable amount.', 'error'); return; }
+      co.creditNotes.push({ id: 'CN-' + Date.now(), cnNo: document.getElementById('cn-no').value.trim(), date: document.getElementById('cn-date').value, invoiceNo: s.invoiceNo, customerName: s.customerName, supplyType: s.supplyType, taxableAmount: t, gstRate: r, gstAmount: g, totalAmount: +(t + g).toFixed(2), reason: document.getElementById('cn-reason').value.trim() });
+      saveDB(); renderAll(); populateCreditNoteInvoices(); showToast(`Credit Note issued! +${fmtINR(t)} restored to Input Pool.`, 'success');
+    }
+    function renderCreditNotes() {
+      const list = getActiveCompany().creditNotes || [];
+      document.getElementById('cn-tbody').innerHTML = list.length === 0 ? '<tr><td colspan="8" class="p-5 text-center text-slate-500">No credit notes issued.</td></tr>'
+        : list.slice().reverse().map(c => `<tr class="hover:bg-obsidian-800/40"><td class="px-3.5 py-2.5">${c.date}</td><td class="px-3.5 py-2.5 font-mono font-bold text-gold-300">${esc(c.cnNo)}</td><td class="px-3.5 py-2.5 font-mono text-slate-300">${esc(c.invoiceNo)}</td><td class="px-3.5 py-2.5 text-white">${esc(c.customerName)}</td><td class="px-3.5 py-2.5 text-right font-bold text-emerald-300">+${fmtINR2(c.taxableAmount)}</td><td class="px-3.5 py-2.5 text-right text-gold-300">${fmtINR2(c.gstAmount)}</td><td class="px-3.5 py-2.5 text-right font-bold text-white">${fmtINR2(c.totalAmount)}</td><td class="px-3.5 py-2.5 text-right"><button onclick="deleteCreditNote('${c.id}')" class="text-rose-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td></tr>`).join('');
+    }
+    function deleteCreditNote(id) { openConfirm('Delete Credit Note?', 'Pool will be adjusted back.', () => { const co = getActiveCompany(); co.creditNotes = co.creditNotes.filter(c => c.id !== id); saveDB(); renderAll(); }); }
+
+    // ==================== EXPENSES (F5) ====================
+    function handleExpenseSubmit(e) {
+      e.preventDefault();
+      const co = getActiveCompany();
+      co.expenses.push({ id: 'EXP-' + Date.now(), date: document.getElementById('exp-date').value, category: document.getElementById('exp-cat').value, desc: document.getElementById('exp-desc').value.trim(), amount: parseFloat(document.getElementById('exp-amount').value) || 0 });
+      saveDB(); e.target.reset(); document.getElementById('exp-date').value = new Date().toISOString().split('T')[0]; renderAll();
+      showToast('Expense recorded!', 'success');
+    }
+    function renderExpenses() {
+      const list = getActiveCompany().expenses || [];
+      const total = list.reduce((s, e) => s + Number(e.amount || 0), 0);
+      document.getElementById('exp-total-badge').textContent = fmtINR2(total);
+      document.getElementById('exp-tbody').innerHTML = list.length === 0 ? '<tr><td colspan="5" class="p-5 text-center text-slate-500">No expenses recorded yet.</td></tr>'
+        : list.slice().reverse().map(e => `<tr class="hover:bg-obsidian-800/40"><td class="px-3.5 py-2.5">${e.date}</td><td class="px-3.5 py-2.5 text-gold-300 font-semibold">${esc(e.category)}</td><td class="px-3.5 py-2.5 text-white">${esc(e.desc)}</td><td class="px-3.5 py-2.5 text-right font-bold text-rose-300">${fmtINR2(e.amount)}</td><td class="px-3.5 py-2.5 text-right"><button onclick="deleteExpense('${e.id}')" class="text-rose-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td></tr>`).join('');
+    }
+    function deleteExpense(id) { const co = getActiveCompany(); co.expenses = co.expenses.filter(e => e.id !== id); saveDB(); renderAll(); }
+
+    // ==================== DAY BOOK (F2) ====================
+    function renderSalesHistory() {
+      const co = getActiveCompany(), q = (document.getElementById('sales-search').value || '').toLowerCase();
+      const filtered = co.sales.filter(s => s.invoiceNo.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q));
+      document.getElementById('sales-history-tbody').innerHTML = filtered.length === 0 ? '<tr><td colspan="8" class="p-5 text-center text-slate-500">No invoices found.</td></tr>'
+        : filtered.slice().reverse().map(s => `<tr class="hover:bg-obsidian-800/40"><td class="px-4 py-2.5 text-slate-300">${s.date}</td><td class="px-4 py-2.5 font-mono font-bold text-gold-300">${esc(s.invoiceNo)}${s.customerType==='B2B'&&s.grandTotal>50000?' <span class="ml-1 px-1.5 py-0.5 text-[9px] rounded bg-amber-500/20 text-gold-300">E-Way</span>':''}</td><td class="px-4 py-2.5 text-white font-medium">${esc(s.customerName)}</td><td class="px-4 py-2.5 text-center"><span class="px-2 py-0.5 rounded bg-obsidian-800 text-[10px] font-bold text-slate-300">${s.customerType}</span></td><td class="px-4 py-2.5 text-right font-semibold text-white">${fmtINR2(s.taxableAmount)}</td><td class="px-4 py-2.5 text-right text-emerald-300">${fmtINR2(s.gstAmount)}</td><td class="px-4 py-2.5 text-right font-extrabold text-gold-300">${fmtINR2(s.grandTotal)}</td><td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1"><button onclick="openInvoiceModal('${s.id}')" class="px-2.5 py-1 rounded bg-gold-400 text-obsidian-950 font-bold">Print</button><button onclick="shareWhatsAppById('${s.id}')" class="p-1 rounded bg-emerald-600/20 text-emerald-400 align-middle"><i data-lucide="message-circle" class="w-4 h-4"></i></button><button onclick="deleteSale('${s.id}')" class="p-1 text-rose-400 align-middle"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td></tr>`).join('');
+    }
+    function deleteSale(id) { openConfirm('Delete Invoice?', 'Taxable pool will be restored.', () => { const co = getActiveCompany(); co.sales = co.sales.filter(s => s.id !== id); saveDB(); renderAll(); }); }
+
+    // ==================== BULK MARKETPLACE CSV IMPORT ====================
+    function downloadSampleMarketplaceCSV() {
+      downloadBlob('Date,Customer,State,Description,HSN,Qty,Rate,GST%\n2026-12-20,Amazon Buyer 1,Delhi (07),Oxidised Earrings,7117,2,499,3\n2026-12-20,Meesho Order 102,Maharashtra (27),Kundan Choker,7117,1,850,3\n', 'KribliBooks-Marketplace-Sample.csv', 'text/csv');
+    }
+    function handleBulkCSVUpload(e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader(); r.onload = (ev) => { document.getElementById('bulk-csv-text').value = ev.target.result; previewBulkCSV(); }; r.readAsText(f);
+    }
+    function previewBulkCSV() {
+      const txt = document.getElementById('bulk-csv-text').value.trim(); if (!txt) return;
+      const lines = txt.split(/\r?\n/).filter(Boolean); pendingBulkRows = [];
+      lines.forEach((ln, idx) => {
+        if (idx === 0 && ln.toLowerCase().startsWith('date,')) return;
+        const c = ln.split(',').map(s => s.trim());
+        if (c.length >= 8) {
+          const qty = parseFloat(c[5]) || 1, rate = parseFloat(c[6]) || 0, gr = parseFloat(c[7]) || 0, amt = +(qty * rate).toFixed(2), ga = +(amt * (gr / 100)).toFixed(2);
+          pendingBulkRows.push({ date: c[0], customer: c[1], state: c[2], desc: c[3], hsn: c[4], qty, rate, gstRate: gr, amount: amt, gstAmt: ga });
+        }
+      });
+      document.getElementById('bulk-preview-tbody').innerHTML = pendingBulkRows.map(r => `<tr><td class="p-2">${r.date}</td><td class="p-2 text-white">${esc(r.customer)}</td><td class="p-2">${esc(r.desc)}</td><td class="p-2">${esc(r.hsn)}</td><td class="p-2 text-right font-bold text-white">${fmtINR2(r.amount)}</td><td class="p-2 text-right text-gold-300">${fmtINR2(r.gstAmt)}</td></tr>`).join('');
+      document.getElementById('bulk-preview-wrap').classList.toggle('hidden', pendingBulkRows.length === 0);
+      document.getElementById('bulk-commit-btn').disabled = pendingBulkRows.length === 0;
+    }
+    function commitBulkCSV() {
+      const co = getActiveCompany();
+      pendingBulkRows.forEach(r => {
+        const isLocal = (r.state || '').toLowerCase().includes((co.defaultState || 'delhi').split('(')[0].trim().toLowerCase());
+        co.sales.push({
+          id: 'SALE-' + Date.now() + Math.random().toString(36).slice(2, 5), invoiceNo: getNextFYInvNo(co), date: r.date,
+          customerType: 'B2C', supplyType: isLocal ? 'local' : 'interstate', customerName: r.customer, customerPhone: '', customerGstin: '', customerState: r.state, customerAddress: 'Marketplace Order',
+          includeGst: r.gstRate > 0, items: [{ desc: r.desc, hsn: r.hsn, gstRate: r.gstRate, qty: r.qty, rate: r.rate, amount: r.amount, gstAmt: r.gstAmt }],
+          taxableAmount: r.amount, gstAmount: r.gstAmt, grandTotal: +(r.amount + r.gstAmt).toFixed(2)
+        });
+        bumpFYInvSeq(co);
+      });
+      const count = pendingBulkRows.length; pendingBulkRows = [];
+      document.getElementById('bulk-csv-text').value = ''; document.getElementById('bulk-preview-wrap').classList.add('hidden'); document.getElementById('bulk-commit-btn').disabled = true;
+      saveDB(); renderAll(); showToast(`Imported ${count} marketplace orders!`, 'success');
+    }
+
+    // ==================== LETTERHEAD & WHATSAPP ====================
+    function openInvoiceModal(id) {
+      const co = getActiveCompany(), s = co.sales.find(x => x.id === id); if (!s) return;
+      currentPreviewInvoiceId = id;
+      const li = document.getElementById('inv-logo-img'), lf = document.getElementById('inv-logo-fallback');
+      if (co.logoDataUrl) { li.src = co.logoDataUrl; li.classList.remove('hidden'); lf.classList.add('hidden'); }
+      else { li.classList.add('hidden'); lf.classList.remove('hidden'); lf.innerHTML = DEFAULT_LOGO_SVG; }
+      const si = document.getElementById('inv-sig-img');
+      if (co.signatureDataUrl) { si.src = co.signatureDataUrl; si.classList.remove('hidden'); } else si.classList.add('hidden');
+      document.getElementById('inv-modal-eway-badge').classList.toggle('hidden', !(s.customerType === 'B2B' && s.grandTotal > 50000));
+      document.getElementById('inv-brand-name').textContent = co.brandName; document.getElementById('inv-footer-brand').textContent = co.brandName;
+      document.getElementById('inv-trade-name').textContent = co.tradeName || ''; document.getElementById('inv-sign-trade').textContent = co.tradeName || co.brandName;
+      document.getElementById('inv-brand-address').textContent = co.address || ''; document.getElementById('inv-brand-phone').textContent = co.phone || '';
+      document.getElementById('inv-brand-gstin').textContent = co.gstin || ''; document.getElementById('inv-bank-details').textContent = co.bankDetails || '';
+      document.getElementById('inv-terms').textContent = co.terms || '';
+      document.getElementById('inv-doc-type').textContent = s.includeGst ? 'TAX INVOICE' : 'BILL OF SUPPLY';
+      document.getElementById('inv-no').textContent = s.invoiceNo; document.getElementById('inv-date').textContent = s.date;
+      document.getElementById('inv-supply-label').textContent = s.supplyType === 'interstate' ? 'Interstate (IGST)' : 'Local (CGST+SGST)';
+      document.getElementById('inv-cust-type').textContent = s.customerType; document.getElementById('inv-cust-name').textContent = s.customerName;
+      document.getElementById('inv-cust-address').textContent = s.customerAddress || ''; document.getElementById('inv-cust-state').textContent = s.customerState ? `State: ${s.customerState}` : '';
+      document.getElementById('inv-cust-phone').textContent = s.customerPhone ? `Ph: ${s.customerPhone}` : ''; document.getElementById('inv-cust-gstin').textContent = s.customerGstin ? `GSTIN: ${s.customerGstin}` : '';
+      document.getElementById('inv-items-tbody').innerHTML = s.items.map((it, i) => `<tr><td class="py-2 px-3">${i+1}</td><td class="py-2 px-3 font-semibold">${esc(it.desc)}</td><td class="py-2 px-3 text-center">${esc(it.hsn)}</td><td class="py-2 px-3 text-center">${it.gstRate}%</td><td class="py-2 px-3 text-center">${it.qty}</td><td class="py-2 px-3 text-right">${fmtINR2(it.rate)}</td><td class="py-2 px-3 text-right font-bold">${fmtINR2(it.amount)}</td></tr>`).join('');
+      document.getElementById('inv-taxable').textContent = fmtINR2(s.taxableAmount);
+      document.getElementById('inv-tax-rows').innerHTML = !s.includeGst ? '' : s.supplyType === 'interstate' ? `<div class="flex justify-between"><span>IGST</span><span>${fmtINR2(s.gstAmount)}</span></div>` : `<div class="flex justify-between"><span>CGST (50%)</span><span>${fmtINR2(s.gstAmount/2)}</span></div><div class="flex justify-between"><span>SGST (50%)</span><span>${fmtINR2(s.gstAmount/2)}</span></div>`;
+      document.getElementById('inv-grand-total').textContent = fmtINR2(s.grandTotal);
+      document.getElementById('invoice-modal').classList.remove('hidden'); lucide.createIcons();
+    }
+    function shareWhatsAppById(id) {
+      const co = getActiveCompany(), s = co.sales.find(x => x.id === id); if (!s) return;
+      const msg = `*${co.brandName}* (${co.tradeName})\nInvoice: *${s.invoiceNo}* | ${s.date}\nCustomer: ${s.customerName}\nTaxable: ${fmtINR2(s.taxableAmount)}\nGST: ${fmtINR2(s.gstAmount)}\n*Total: ${fmtINR2(s.grandTotal)}*`;
+      const ph = (s.customerPhone || '').replace(/\D/g, '');
+      window.open(`https://wa.me/${ph.length === 10 ? '91' + ph : ph}?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+    function shareCurrentInvoiceWhatsApp() { if (currentPreviewInvoiceId) shareWhatsAppById(currentPreviewInvoiceId); }
+
+    // ==================== CATEGORIES & SETTINGS ====================
+    function renderCategoriesList() {
+      document.getElementById('categories-list').innerHTML = getActiveCompany().categories.map(c => `<div class="bg-obsidian-950 border border-obsidian-700 rounded-lg p-2.5 flex justify-between items-center text-xs"><div><p class="font-bold text-white">${esc(c.name)}</p><p class="text-gold-400">HSN ${esc(c.hsn)} • ${c.gstRate}%</p></div><button onclick="deleteCategory('${c.id}')" class="text-rose-400"><i data-lucide="trash-2" class="w-4 h-4"></i></button></div>`).join('');
+    }
+    function handleAddCategory(e) {
+      e.preventDefault(); getActiveCompany().categories.push({ id: 'CAT-' + Date.now(), name: document.getElementById('new-cat-name').value.trim(), hsn: document.getElementById('new-cat-hsn').value.trim(), gstRate: parseFloat(document.getElementById('new-cat-gst').value) || 0 });
+      saveDB(); e.target.reset(); renderAll(); populatePurchaseCategorySelect(); showToast('Category added!', 'success');
+    }
+    function deleteCategory(id) { const co = getActiveCompany(); if (co.categories.length <= 1) return; co.categories = co.categories.filter(c => c.id !== id); saveDB(); renderAll(); }
+    function uploadBrandAsset(e, type) {
+      const f = e.target.files[0]; if (!f || f.size > 1.5 * 1024 * 1024) { showToast('Max 1.5MB image.', 'error'); return; }
+      const r = new FileReader(); r.onload = (ev) => { const co = getActiveCompany(); if (type === 'logo') co.logoDataUrl = ev.target.result; else co.signatureDataUrl = ev.target.result; saveDB(); renderAll(); loadSettingsForm(); showToast('Updated!', 'success'); }; r.readAsDataURL(f);
+    }
+    function clearBrandAsset(type) { const co = getActiveCompany(); if (type === 'logo') co.logoDataUrl = ''; else co.signatureDataUrl = ''; saveDB(); renderAll(); loadSettingsForm(); }
+    function loadSettingsForm() {
+      const co = getActiveCompany();
+      document.getElementById('set-brand').value = co.brandName; document.getElementById('set-trade').value = co.tradeName || '';
+      document.getElementById('set-prefix').value = co.invoicePrefix; document.getElementById('set-gstin').value = co.gstin || '';
+      document.getElementById('set-phone').value = co.phone || ''; document.getElementById('set-state').value = co.defaultState || '';
+      document.getElementById('set-address').value = co.address || ''; document.getElementById('set-bank').value = co.bankDetails || '';
+      document.getElementById('set-terms').value = co.terms || '';
+      document.getElementById('set-logo-preview').innerHTML = co.logoDataUrl ? `<img src="${co.logoDataUrl}" class="w-full h-full object-contain"/>` : DEFAULT_LOGO_SVG;
+      document.getElementById('set-sig-preview').innerHTML = co.signatureDataUrl ? `<img src="${co.signatureDataUrl}" class="w-full h-full object-contain"/>` : '<span class="text-[10px] text-slate-400">No Sign</span>';
+      document.getElementById('delete-company-btn').classList.toggle('hidden', db.companies.length <= 1);
+    }
+    function handleSettingsSubmit(e) {
+      e.preventDefault(); const co = getActiveCompany();
+      co.brandName = document.getElementById('set-brand').value.trim(); co.tradeName = document.getElementById('set-trade').value.trim();
+      co.invoicePrefix = document.getElementById('set-prefix').value.trim().toUpperCase(); co.gstin = document.getElementById('set-gstin').value.trim().toUpperCase();
+      co.phone = document.getElementById('set-phone').value.trim(); co.defaultState = document.getElementById('set-state').value.trim();
+      co.address = document.getElementById('set-address').value.trim(); co.bankDetails = document.getElementById('set-bank').value.trim();
+      co.terms = document.getElementById('set-terms').value.trim(); saveDB(); renderAll(); showToast('Settings saved!', 'success');
+    }
+
+    // ==================== EXPORTS ====================
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    function downloadBlob(c, name, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c], { type })); a.download = name; a.click(); }
+    function downloadGSTR1CSV() {
+      const co = getActiveCompany();
+      let csv = 'Doc Type,Invoice/CN No,Date,Party Type,Customer,GSTIN,State,HSN,Taxable,CGST,SGST,IGST,Total\n';
+      co.sales.forEach(s => { csv += ['SALE', s.invoiceNo, s.date, s.customerType, q(s.customerName), q(s.customerGstin), q(s.customerState), q([...new Set(s.items.map(i => i.hsn))].join('/')), s.taxableAmount.toFixed(2), (s.supplyType==='local'?s.gstAmount/2:0).toFixed(2), (s.supplyType==='local'?s.gstAmount/2:0).toFixed(2), (s.supplyType==='interstate'?s.gstAmount:0).toFixed(2), s.grandTotal.toFixed(2)].join(',') + '\n'; });
+      (co.creditNotes || []).forEach(c => { csv += ['CREDIT NOTE', c.cnNo, c.date, 'CN', q(c.customerName), '', '', '', (-c.taxableAmount).toFixed(2), (c.supplyType==='local'?-c.gstAmount/2:0).toFixed(2), (c.supplyType==='local'?-c.gstAmount/2:0).toFixed(2), (c.supplyType==='interstate'?-c.gstAmount:0).toFixed(2), (-c.totalAmount).toFixed(2)].join(',') + '\n'; });
+      downloadBlob(csv, `${co.invoicePrefix}-GSTR1.csv`, 'text/csv'); showToast('GSTR-1 CSV downloaded!', 'success');
+    }
+    function downloadGSTR3BCSV() {
+      const co = getActiveCompany(), st = getCompanyStats(co);
+      downloadBlob(`Metric,Amount\nNet Outward Taxable,${st.netSales.toFixed(2)}\nNet Output GST,${st.netOutputGST.toFixed(2)}\nTotal Purchase Taxable,${st.totalPurchase.toFixed(2)}\nAvailable ITC,${st.totalITC.toFixed(2)}\n${st.remITC>=0?'Net ITC Carry Forward':'Net GST Payable'},${Math.abs(st.remITC).toFixed(2)}\n`, `${co.invoicePrefix}-GSTR3B.csv`, 'text/csv');
+      showToast('GSTR-3B CSV downloaded!', 'success');
+    }
+    function downloadHSNCSV() {
+      const co = getActiveCompany(), map = {};
+      co.sales.forEach(s => s.items.forEach(it => { const k = `${it.hsn}|${it.gstRate}`; if (!map[k]) map[k] = { hsn: it.hsn, rate: it.gstRate, qty: 0, tax: 0, cg: 0, sg: 0, ig: 0 }; map[k].qty += it.qty; map[k].tax += it.amount; if (s.supplyType === 'interstate') map[k].ig += it.gstAmt; else { map[k].cg += it.gstAmt / 2; map[k].sg += it.gstAmt / 2; } }));
+      let csv = 'HSN,GST%,Qty,Taxable,CGST,SGST,IGST\n'; Object.values(map).forEach(r => csv += [r.hsn, r.rate, r.qty, r.tax.toFixed(2), r.cg.toFixed(2), r.sg.toFixed(2), r.ig.toFixed(2)].join(',') + '\n');
+      downloadBlob(csv, `${co.invoicePrefix}-HSN-Summary.csv`, 'text/csv'); showToast('HSN CSV downloaded!', 'success');
+    }
+    function downloadPurchaseCSV() {
+      const co = getActiveCompany(); let csv = 'Date,Bill No,Supplier,Category,HSN,GST%,Taxable,ITC,Total\n';
+      co.purchases.forEach(p => csv += [p.date, q(p.billNo), q(p.supplier), q(p.categoryName), q(p.hsn), p.gstRate, p.taxableAmount.toFixed(2), p.gstAmount.toFixed(2), p.totalAmount.toFixed(2)].join(',') + '\n');
+      downloadBlob(csv, `${co.invoicePrefix}-Purchase-ITC.csv`, 'text/csv'); showToast('Purchase CSV downloaded!', 'success');
+    }
+    function exportAllJSON() { downloadBlob(JSON.stringify(db, null, 2), `KribliBooks-Backup-${new Date().toISOString().split('T')[0]}.json`, 'application/json'); showToast('Backup exported!', 'success'); }
+    function importAllJSON(e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader(); r.onload = (ev) => { try { const p = JSON.parse(ev.target.result); if (!p.companies?.length) throw 0; db = p; saveDB(); renderAll(); populatePurchaseCategorySelect(); resetSalesForm(); loadSettingsForm(); showToast('Backup restored!', 'success'); } catch { showToast('Invalid JSON.', 'error'); } e.target.value = ''; }; r.readAsText(f);
+    }
+
+    // ==================== HELPERS ====================
+    function showToast(msg, type = 'info') {
+      const d = document.createElement('div');
+      const cls = type === 'success' ? 'bg-emeraldteal-800 border-emerald-500/50 text-white' : (type === 'error' ? 'bg-rose-900 border-rose-500/50 text-white' : 'bg-obsidian-800 border-gold-400/50 text-gold-300');
+      d.className = `${cls} border px-4 py-2.5 rounded-xl shadow-xl text-xs font-bold pointer-events-auto`;
+      d.textContent = msg; document.getElementById('toast-container').appendChild(d);
+      setTimeout(() => d.remove(), 3200);
+    }
+    function openConfirm(title, msg, onOk) {
+      const m = document.getElementById('confirm-modal'); document.getElementById('confirm-title').textContent = title; document.getElementById('confirm-message').textContent = msg;
+      m.classList.remove('hidden'); document.getElementById('confirm-cancel').onclick = () => m.classList.add('hidden'); document.getElementById('confirm-ok').onclick = () => { m.classList.add('hidden'); onOk(); };
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadDB();
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('topbar-date').textContent = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      document.getElementById('pur-date').value = today;
+      document.getElementById('sale-date').value = today;
+      document.getElementById('exp-date').value = today;
+      populatePurchaseCategorySelect();
+      resetSalesForm();
+      renderAll();
+      if (db.appPin) lockAppNow();
+    });
+  </script>
+</body>
+</html>
