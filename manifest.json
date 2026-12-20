@@ -1,13 +1,25 @@
 {
-  "background_color": "#ffffff",
-  "description": "KribliBooks — Tally Edition: Multi-company GST input pool ledger, letterhead invoicing, credit notes, expenses, and CA-ready CSV reports.",
+  "background_color": "#060708",
+  "description": "KribliBooks – Tally Edition: Multi-company GST input pool ledger, letterhead invoicing, credit notes, expenses, and CA-ready CSV reports.",
   "dir": "ltr",
   "display": "standalone",
   "name": "KribliBooks",
   "orientation": "any",
-  "scope": "/",
+  "scope": "/kribli-books/",
   "short_name": "KribliBooks",
-  "start_url": "/",
+  "start_url": "/kribli-books/",
   "theme_color": "#060708",
-  "id": "/kribli-books/"
+  "id": "/kribli-books/",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }
